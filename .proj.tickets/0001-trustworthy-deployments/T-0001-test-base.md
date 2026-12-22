@@ -192,7 +192,7 @@ confirmed vulnerability. Decided by the master under the user's advance acceptan
 
 | Finding | Decision |
 |---|---|
-| A state that cannot be read counted as "ended" (F1) | Fixed. It is an error in `stop`, `status`, `verify` and the start of services: exit status not 0, the record stays, the message says that the service may still run. Reading needs no temporary file and no other program |
+| A state that cannot be read counted as "ended" (F1) | Fixed. It is an error in `stop`, `status`, `verify` and the start of services: exit status not 0, the record stays, the message says that the service may still run. Reading needs no temporary file |
 | Waiting depended on a clock (F4, F5) | Fixed by counting rounds; no clock is read |
 | Same process confirmed again before a signal; a newer record is kept (F6) | Fixed |
 | A process that is already ending when a command starts (F2) | Left to T-0007 |
