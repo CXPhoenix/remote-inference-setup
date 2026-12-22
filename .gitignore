@@ -8,8 +8,8 @@ __pycache__/
 .scratch/
 node_modules/
 dist/
-# Local uv runs create this; the project does not lock dependencies with uv.
-uv.lock
+# uv recreates the environment from uv.lock, which is committed.
+.venv/
 harness_agile/data/template.json
 *.egg-info/
 

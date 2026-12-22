@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/github/license/CXPhoenix/remote-inference-setup)](LICENSE)
 [![Status: planning](https://img.shields.io/badge/status-planning-orange)](AGENTS.md#project-charter)
-[![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Python 3.14+](https://img.shields.io/badge/Python-3.14%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![uv](https://img.shields.io/badge/managed_with-uv-DE5FE9?logo=uv&logoColor=white)](https://docs.astral.sh/uv/)
 [![harness-agile 0.6.0](https://img.shields.io/badge/harness--agile-0.6.0-476c63)](https://github.com/CXPhoenix/harness-agile)
 
@@ -31,10 +31,10 @@ Codex 專案設定需要本機信任。帳號、憑證與信任設定由各自�
 
 ## 驗證協作設定
 
-需要 Python 3.11+：
+需要 [uv](https://docs.astral.sh/uv/)，它會依專案設定自動取得 Python 3.14：
 
 ```bash
-python3 scripts/verify-project.py
+uv run python scripts/verify-project.py
 ```
 
 此命令檢查 skills、來源資料與工具設定。產品自己的 build／test 命令在 walking skeleton 完成後補上。

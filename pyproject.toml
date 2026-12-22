@@ -1,0 +1,14 @@
+[project]
+name = "remote-inference-setup"
+version = "0.0.0"
+description = "透過網路（預設 SSH）在遠端機器上開啟與設定 inference service 的 Python 工具，提供 CLI、TUI 與 GUI。"
+readme = "README.md"
+requires-python = ">=3.14"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "CXPhoenix" }]
+dependencies = []
+
+# 尚無產品程式碼；建立 walking skeleton 時再加入 build-system 與 risu 指令。
+[tool.uv]
+package = false
