@@ -2,7 +2,7 @@
 id: T-0001
 title: "Test base for all three Inference Engines"
 epic: 0001-trustworthy-deployments
-status: processing
+status: review
 blocked_by: []
 ---
 
@@ -129,3 +129,39 @@ Proposals, all accepted:
 3. The Basalt script ignores an archive of Caddy that is already present. Proposed: let it use one whose hash
    matches, as the other script does, so that the hash check stays under test without a download.
 4. The two stand-in behaviours above, because this is the first ticket that needs them.
+
+### 2026-12-23 — implementation done, coverage report
+
+Command: `uv run pytest --cov=risu --cov-report=term-missing`, run one test after the other on the working tree
+that the commit before this entry records. Exit status 0, `68 passed in 329.86s (0:05:29)`.
+
+```text
+Name                    Stmts   Miss  Cover   Missing
+src\risu\__init__.py        0      0   100%
+src\risu\cli.py           162     20    88%   49-50, 160, 175, 210, 224-229, 278, 284, 290, 296, 303-306, 311
+src\risu\deploy.py         83     20    76%   41, 69, 71, 77, 84, 91, 93, 98, 100, 102, 127, 152, 178-190
+src\risu\preflight.py      38      1    97%   80
+src\risu\transport.py      82      4    95%   113, 155-156, 178
+TOTAL                     365     45    88%
+```
+
+Before this ticket the same command showed `cli.py` and `deploy.py` at 0%.
+
+| Seam | Tests | Measured coverage | Acceptance criterion | Uncovered, and why |
+|---|---|---|---|---|
+| Project coverage command (row 1) | `test_coverage.py` | `cli.py` 88%, `deploy.py` 76% | AC-54 | Killed processes write no data |
+| Shipped package files (row 2) | `test_cli.py`, third-party record | no number: not Python | AC-55 | Whether a change to a script is right |
+| CLI, first deployment to stop (row 3) | `test_deployment.py`, 3 engines | `cli.py`, `deploy.py`, `transport.py` as above | AC-53 (first deploy and stop) | Behaviour of real engines (AC-56) |
+| CLI, local model, `verify`, `tunnel`, damaged archive, uncollected processes (rows 4, 9, 10) | `test_basalt.py` | as above | none new | The download of Caddy itself; private glibc and cuBLAS paths, out of scope in the spec |
+| Frozen v0.1.0 scripts (row 5) | `test_v010.py`, 3 engines | no number: Bash and its Python | v0.1.0 fixtures | `HF_REVISION` and `HF_TOKEN` as settings of the fixture were not run |
+| Remote script, `limits` (row 6) | `test_limits.py`, both scripts | no number: remote scripts have none | AC-21, AC-30, reply check: default values only | Whether the full default times are obeyed; only shortened ones are |
+| CLI with shortened limits (rows 7, 8) | `test_shortened_limits.py` | as above | limits are inputs | Load limit of vLLM (same code as llama.cpp); the two limits of the streaming request in `verify`, checked once by hand; an engine that accepts connections but never answers (T-0014, T-0015) |
+
+Python lines not covered: `prepare` (`cli.py` 224-229, `deploy.py` 178-190) belongs to T-0006; the others are
+error messages and rejections that no part of this ticket changes.
+
+Differences from the approved plan:
+
+- Basalt measures its limits with the time since boot instead of counting rounds.
+- The v0.1.0 fixture repeats a first deployment that did not succeed.
+- The shortest time from the start of Basalt to its first check is now one second instead of none.
