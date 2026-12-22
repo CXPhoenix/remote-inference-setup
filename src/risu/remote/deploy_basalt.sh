@@ -88,12 +88,14 @@ S_CTX="$(saved CTX)"; S_PORT="$(saved PORT)"; S_PRIVATE="$(saved PRIVATE)"
 # 讀不到一個仍然存在的程序的狀態是錯誤，不等於它已經結束。
 unreadable() { fail "讀不到程序 $1 的狀態；服務可能仍在執行，紀錄已保留。"; }
 
-# recorded_pid <pidfile>：紀錄只有一行、而且是正整數時才有效，放進 RECORDED_PID；其他都當成沒有紀錄。
+# recorded_pid <pidfile>：非空的一般檔案、內容是正整數時才有效，放進 RECORDED_PID；其他都當成沒有紀錄。
+# $(cat) 去掉結尾的換行，所以紀錄後面的空行不影響。
 recorded_pid() {
-  local -a lines
   RECORDED_PID=''
-  mapfile -t lines 2>/dev/null < "$1" && (( ${#lines[@]} == 1 )) && [[ "${lines[0]}" =~ ^[1-9][0-9]*$ ]] || return 1
-  RECORDED_PID=${lines[0]}
+  [[ -f "$1" && -s "$1" ]] || return 1
+  # 內容有 NUL 時，做命令替換的 shell 會印警告，所以導向包在指定式外面。
+  { RECORDED_PID=$(cat "$1"); } 2>/dev/null
+  [[ "$RECORDED_PID" =~ ^[1-9][0-9]*$ ]] || { RECORDED_PID=''; return 1; }
 }
 
 # running_pid <pidfile> <程式名稱>：只承認本腳本啟動、而且仍是該程式的 PID，放進 RUNNING_PID。

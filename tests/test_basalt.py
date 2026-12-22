@@ -157,14 +157,21 @@ def test_an_unusable_process_record_never_reaches_another_process(new_host, clie
         bash -c 'trap "echo TERM >> /tmp/other.log" TERM; while :; do sleep 0.2; done' basalt >/dev/null 2>&1 &
         echo $!
     """))
-    for record in (f"{other}\n{other}\n", "0\n", ""):
-        in_host(name, "sh", "-c", 'printf %s "$1" > "$2"', "sh", record, _ENGINE_PIDFILE)
+    # 每一項是在 pidfile 的位置放東西的指令與它從 stdin 讀的內容；FIFO 沒有寫入端。
+    write = 'cat > "$1"'
+    records = [
+        (write, f"{other}\n{other}\n"), (write, "0\n"), (write, ""), (write, f"{other}\0text"), ('mkfifo "$1"', ""),
+    ]
+    for make, content in records:
+        record = (make, content)
+        in_host(name, "sh", "-c", f'rm -f "$1"; {make}', "sh", _ENGINE_PIDFILE, input=content.encode())
 
-        code, out, err = risu("status", *host)
+        # 時限短：讀紀錄的指令停住時很快就失敗。
+        code, out, err = start_risu("status", *host).wait(40)
         assert code == 0, (record, out + err)
         assert re.search(r"^basalt: stopped\b", out + err, re.MULTILINE), (record, out + err)
 
-        code, out, err = risu("stop", *host)
+        code, out, err = start_risu("stop", *host).wait(40)
         assert code == 0, (record, out + err)
         assert b"basalt.pid" not in in_host(name, "ls", "/workspace/basalt-llm/run"), record
         # 沒有收到訊號，而且還在執行。
