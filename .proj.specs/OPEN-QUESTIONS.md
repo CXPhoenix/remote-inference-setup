@@ -30,6 +30,15 @@ behind that call, and the condition that should bring it back. Terms follow
 - **Revisit when:** the epic that makes deployment results trustworthy has shipped. It becomes its own
   epic.
 
+## One Deployment across both engine families
+
+- **Question:** How do Basalt and the other two Inference Engines come to share one Deployment and one Key
+  Roster on a Remote Host?
+- **Why deferred:** They keep separate settings and keys. The user left this out of the epic on trustworthy
+  deployment results on 2026-12-22; that epic only prevents both from running at once.
+- **Known deviation:** The Charter allows one Deployment per Remote Host.
+- **Revisit when:** the epic on key rotation and one key per Key Holder starts.
+
 ## Automated tests for the prepare scripts and the older-glibc path
 
 - **Question:** How are the three `prepare` scripts, and the path that supplies a newer glibc on Ubuntu
@@ -37,7 +46,7 @@ behind that call, and the condition that should bring it back. Terms follow
 - **Why deferred:** They need large downloads or substitutes and a second test image. The user left
   them out of the epic on trustworthy deployment results on 2026-12-22.
 - **Known deviation:** [ADR-0007](../docs/adr/0007-bundled-remote-scripts.md) says the remote scripts
-  are tested like the Python around them. These parts are not.
+  are tested like the Python around them. What the scripts install, and that path, are not.
 - **Revisit when:** the epic on trusted hosts and downloads changes these scripts.
 
 ## Linux ARM64 Remote Hosts (GB10)

@@ -25,7 +25,7 @@ One inference service as it exists on one Remote Host: an Inference Engine servi
 _Avoid_: Instance, setup, classroom service
 
 **Inference Engine** (推論引擎):
-The program on the Remote Host that loads the model and answers requests. It is private to the Remote Host; only the Gateway talks to it.
+The program on the Remote Host that loads the model and answers requests. It is private to the Remote Host; only the Gateway, and RISU's own checks, talk to it.
 _Avoid_: Backend, runtime, model server
 
 **Gateway** (認證閘道):
@@ -47,7 +47,7 @@ A read-only check of whether a Remote Host meets the conditions for a Deployment
 _Avoid_: Health check, doctor, validation
 
 **Verify** (驗證):
-A check that an existing Deployment actually answers a request with a valid API Key, from the Remote Host itself or from the Operator's computer.
+A check that an existing Deployment serves what its record says and actually answers a request with a valid API Key, from the Remote Host itself or from the Operator's computer.
 _Avoid_: Test, ping, smoke test
 
 **Profile** (設定檔):
