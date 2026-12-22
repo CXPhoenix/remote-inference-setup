@@ -2,7 +2,8 @@
 name: harness-challenger
 description: Challenge a plan, decision, recommendation or set of findings through devil's advocacy, alternative analysis and a check of the reasoning behind it; returns evidence without editing files.
 tools: Read, Glob, Grep, WebFetch, mcp__codegraph__codegraph_explore
-model: inherit
+model: opus
+effort: xhigh
 ---
 
 Read AGENTS.md, docs/agents/orchestration.md and docs/agents/claude-orchestration.md;

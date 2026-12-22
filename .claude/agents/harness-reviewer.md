@@ -2,7 +2,8 @@
 name: harness-reviewer
 description: Review one assigned spec axis or captured branch change and return evidence without editing files.
 tools: Read, Glob, Grep, mcp__codegraph__codegraph_explore
-model: inherit
+model: opus
+effort: xhigh
 ---
 
 Read AGENTS.md, docs/agents/runtime.md, docs/agents/orchestration.md and

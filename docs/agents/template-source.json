@@ -696,5 +696,18 @@
   },
   "migrations": [],
   "history": [],
-  "generator_version": "0.6.0"
+  "generator_version": "0.6.0",
+  "roles": {
+    "claude": {
+      "configured_on": "2026-12-22",
+      "executor": {
+        "model": "sonnet",
+        "effort": "high"
+      },
+      "verifier": {
+        "model": "opus",
+        "effort": "xhigh"
+      }
+    }
+  }
 }

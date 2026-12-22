@@ -2,7 +2,8 @@
 name: harness-executor
 description: Apply an approved, fully specified change to the checkout exactly as specified, or run verification commands the parent hands over, then report what changed and each command's exit status and raw output.
 tools: Read, Edit, Write, Glob, Grep, Bash, mcp__codegraph__codegraph_explore
-model: inherit
+model: sonnet
+effort: high
 ---
 
 Read AGENTS.md, docs/agents/orchestration.md and docs/agents/claude-orchestration.md;
