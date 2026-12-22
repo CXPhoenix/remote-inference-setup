@@ -36,6 +36,7 @@ These fill gaps of the spec.
   just begun and one that is just ending.
 - Before the settings are saved, the stop request takes precedence over AC-23.
 - Removes the interim refusal of T-0005.
+- Tests include a `stop` while a `restart` replaces the process.
 
 ### Approved differences from the spec
 
@@ -64,3 +65,8 @@ Where they differ from the spec, these apply.
 The user approved the breakdown of the epic into 28 tickets and the differences D1 to D6 in the master
 session, after two rounds of review by an independent challenger and Codex. The corrections of the second
 round were applied without a third review.
+
+### 2026-12-23 — additions after T-0001
+
+Decided by the master under the user's advance acceptance of 2026-12-22, from the reviews of T-0001: the
+last item under "Settled in this ticket". No criterion and no dependency changed.

@@ -2,7 +2,7 @@
 id: T-0001
 title: "Test base for all three Inference Engines"
 epic: 0001-trustworthy-deployments
-status: review
+status: done
 blocked_by: []
 ---
 
@@ -462,3 +462,10 @@ HEAD and tree were unchanged afterwards and no test container was left. The cove
 numbers. Only this ticket file changes after the gated commit.
 
 READY TO MERGE at 303e75014c1495b8243138625366327bf55d5b71
+
+### 2026-12-23 — merged
+
+Merged into the local `main` at dd50d6c with `--no-ff`; not pushed. The user authorised local merges for T-0001 to
+T-0009 on the condition of a review against the global context and a committee of several models. The committee
+(Claude, Codex, Gemini) looked at 29b434e, a7d58dc and 303e750; its findings on the first two were corrected, and
+all three members agreed to 303e750.

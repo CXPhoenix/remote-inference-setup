@@ -40,6 +40,9 @@ These fill gaps of the spec.
 
 - The case "still exists after being ended by force" is produced through the remote script seam. If that
   proves impossible, the coverage report says so and the user decides.
+- After ending a process by force, the command waits until it is gone, up to the 10 seconds of AC-30.
+- The time a vLLM supervisor gives its child processes is brought in line with AC-30.
+- While `stop` waits, it says so.
 
 ## 給使用者（zh-TW）
 
@@ -54,3 +57,8 @@ These fill gaps of the spec.
 The user approved the breakdown of the epic into 28 tickets and the differences D1 to D6 in the master
 session, after two rounds of review by an independent challenger and Codex. The corrections of the second
 round were applied without a third review.
+
+### 2026-12-23 — additions after T-0001
+
+Decided by the master under the user's advance acceptance of 2026-12-22, from the reviews of T-0001: the
+last 3 items under "Settled in this ticket". No criterion and no dependency changed.

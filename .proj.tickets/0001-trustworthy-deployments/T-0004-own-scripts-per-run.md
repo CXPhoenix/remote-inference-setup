@@ -36,6 +36,10 @@ These fill gaps of the spec.
   package. Later tickets build on it, so the plan states it for the user's approval.
 - `stop` and `status` need no free disk space.
 - Scripts of finished runs do not pile up on the Remote Host.
+- Tests run `status` and `stop` of both deployment scripts with a full `/tmp` and with a full `/workspace`,
+  also on Bash 5.0 (Ubuntu 20.04).
+- The file that holds the time limits is one of the script files of a run; `stop` and `status` do not have
+  to write it.
 
 ## 給使用者（zh-TW）
 
@@ -52,3 +56,8 @@ session, after two rounds of review by an independent challenger and Codex. The 
 round were applied without a third review.
 
 Merges after T-0002 and T-0003.
+
+### 2026-12-23 — additions after T-0001
+
+Decided by the master under the user's advance acceptance of 2026-12-22, from the reviews of T-0001: the
+last 2 items under "Settled in this ticket". No criterion and no dependency changed.

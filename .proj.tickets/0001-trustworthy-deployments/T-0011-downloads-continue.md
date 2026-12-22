@@ -36,6 +36,7 @@ These fill gaps of the spec.
 - Supplementary evidence, not a gate: one continuation against the real hub with a file large enough to be
   interrupted.
 - The whole of AC-28 after a real disconnect belongs to T-0021, and after a killed installation to T-0025.
+- The hub stand-in gains range requests and a slow download.
 
 ### Approved differences from the spec
 
@@ -63,3 +64,8 @@ session, after two rounds of review by an independent challenger and Codex. The 
 round were applied without a third review.
 
 Merges before the Basalt tickets T-0013, T-0015 and T-0017.
+
+### 2026-12-23 — additions after T-0001
+
+Decided by the master under the user's advance acceptance of 2026-12-22, from the reviews of T-0001: the
+last item under "Settled in this ticket". No criterion and no dependency changed.

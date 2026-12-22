@@ -41,6 +41,10 @@ These fill gaps of the spec.
   on real vLLM during AC-56 that its worker processes keep the mark.
 - A child process whose parent is gone stays a RISU process.
 - A process record that cannot be read counts as absent.
+- A process counts as running until its last thread has ended, also when it was already ending before the
+  command started.
+- The functions of T-0001 that recognise a process by id and start time are the starting point. The test of
+  T-0001 that writes a process record directly changes with the record's format.
 
 ## 給使用者（zh-TW）
 
@@ -57,3 +61,8 @@ session, after two rounds of review by an independent challenger and Codex. The 
 round were applied without a third review.
 
 Merges after T-0006.
+
+### 2026-12-23 — additions after T-0001
+
+Decided by the master under the user's advance acceptance of 2026-12-22, from the reviews of T-0001: the
+last 2 items under "Settled in this ticket". No criterion and no dependency changed.

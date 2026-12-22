@@ -43,6 +43,9 @@ These fill gaps of the spec.
 - An operation also takes the locks that v0.1.0 used, which holds off the v0.1.0 commands that take a lock.
 - Until T-0024, `stop` during a running operation is refused. Nothing is released from `main` before the
   epic is complete.
+- The v0.1.0 fixture gains a way to hold an operation of v0.1.0 in progress, for the last part of AC-33.
+- The message format says which text goes to stdout and which to stderr, for every command and both
+  families.
 
 ## 給使用者（zh-TW）
 
@@ -57,3 +60,8 @@ These fill gaps of the spec.
 The user approved the breakdown of the epic into 28 tickets and the differences D1 to D6 in the master
 session, after two rounds of review by an independent challenger and Codex. The corrections of the second
 round were applied without a third review.
+
+### 2026-12-23 — additions after T-0001
+
+Decided by the master under the user's advance acceptance of 2026-12-22, from the reviews of T-0001: the
+last 2 items under "Settled in this ticket". No criterion and no dependency changed.

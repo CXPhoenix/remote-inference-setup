@@ -39,6 +39,8 @@ These fill gaps of the spec.
 
 - Only options sent with the command count, never variables of the Remote Host's own environment.
 - `switch` without a model is rejected locally, as in v0.1.0.
+- `HF_ENDPOINT` and the inputs `RISU_*_SECONDS` are not options of a Deployment. The variables that are
+  options are excluded by name; the rest of the environment stays.
 
 ## 給使用者（zh-TW）
 
@@ -55,3 +57,8 @@ session, after two rounds of review by an independent challenger and Codex. The 
 round were applied without a third review.
 
 Merges one after another with T-0011 and T-0012, which touch the same code.
+
+### 2026-12-23 — additions after T-0001
+
+Decided by the master under the user's advance acceptance of 2026-12-22, from the reviews of T-0001: the
+last item under "Settled in this ticket". No criterion and no dependency changed.

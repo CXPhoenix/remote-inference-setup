@@ -38,6 +38,8 @@ These fill gaps of the spec.
 
 - `risu key` checks on the Operator's computer that the value has the form of a key before it prints it.
 - This ticket owns the one definition of a usable key file; T-0020 replaces unusable ones.
+- `restart` is covered like `deploy` and `switch`. Removing control characters leaves no visible rest of an
+  escape sequence.
 
 ### Approved differences from the spec
 
@@ -66,3 +68,8 @@ session, after two rounds of review by an independent challenger and Codex. The 
 round were applied without a third review.
 
 Merges first of T-0002, T-0003 and T-0004, which change the same scripts.
+
+### 2026-12-23 — additions after T-0001
+
+Decided by the master under the user's advance acceptance of 2026-12-22, from the reviews of T-0001: the
+last item under "Settled in this ticket". No criterion and no dependency changed.

@@ -38,6 +38,8 @@ These fill gaps of the spec.
   checked.
 - The next operation that loads the model completes the record.
 - A local model whose path looks like a downloaded one is tested.
+- The v0.1.0 fixture gains a Deployment whose running model differs from its settings, for AC-52.
+- Messages name `risu` commands, not the management script on the Remote Host.
 
 ### Approved differences from the spec
 
@@ -63,3 +65,8 @@ Where they differ from the spec, these apply.
 The user approved the breakdown of the epic into 28 tickets and the differences D1 to D6 in the master
 session, after two rounds of review by an independent challenger and Codex. The corrections of the second
 round were applied without a third review.
+
+### 2026-12-23 — additions after T-0001
+
+Decided by the master under the user's advance acceptance of 2026-12-22, from the reviews of T-0001: the
+last 2 items under "Settled in this ticket". No criterion and no dependency changed.

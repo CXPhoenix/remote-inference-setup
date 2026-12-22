@@ -42,6 +42,7 @@ These fill gaps of the spec.
 - Every start of Basalt gets its own configuration file, which is never rewritten; the context is read from
   it.
 - The place in the pinned Basalt sources that the stand-in's answers copy is recorded.
+- The tests of T-0001 that recognise lines of `status` change together with its wording.
 
 ### Approved differences from the spec
 
@@ -72,3 +73,8 @@ round were applied without a third review.
 
 After this ticket, the master may propose a short check on a rented host that the real engines report their
 loaded model as the stand-ins do. It needs the user's approval and gates nothing.
+
+### 2026-12-23 — additions after T-0001
+
+Decided by the master under the user's advance acceptance of 2026-12-22, from the reviews of T-0001: the
+last item under "Settled in this ticket". No criterion and no dependency changed.

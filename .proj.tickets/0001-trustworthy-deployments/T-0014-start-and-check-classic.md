@@ -43,6 +43,8 @@ These fill gaps of the spec.
 
 - A Gateway that does not listen within 20 seconds of its start has failed.
 - "Checked and validated before a service is stopped" holds for `restart` as AC-59 says.
+- The time that a health answer takes counts towards the load limit. The stand-in gains a state "still
+  loading".
 
 ### Approved differences from the spec
 
@@ -68,3 +70,8 @@ Where they differ from the spec, these apply.
 The user approved the breakdown of the epic into 28 tickets and the differences D1 to D6 in the master
 session, after two rounds of review by an independent challenger and Codex. The corrections of the second
 round were applied without a third review.
+
+### 2026-12-23 — additions after T-0001
+
+Decided by the master under the user's advance acceptance of 2026-12-22, from the reviews of T-0001: the
+last item under "Settled in this ticket". No criterion and no dependency changed.
