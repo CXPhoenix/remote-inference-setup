@@ -71,3 +71,14 @@ Evidence:
 Gates skipped and still owed: the coverage report table, `/code-review` and the security review as
 pipeline stages (two independent read-only reviews were run and their findings applied), and the
 harness ADR. The next epic starts from a spec.
+
+### 2026-12-22 — vLLM verified on a real host; two fixes after release
+
+On the same kind of pod, `risu prepare --engine vllm` installed vLLM 0.24.0 (about 7 minutes) and
+`risu switch --engine vllm` deployed the team's Gemma FP8 model; `verify` passed and a chat request
+through `risu tunnel` returned a reply. vLLM first exited at start-up because flashinfer's sampler
+compiles with `nvcc`, which a runtime-only CUDA image lacks. The run succeeded after
+`VLLM_USE_FLASHINFER_SAMPLER=0` was added by hand on the pod; `prepare_vllm.sh` now writes that
+line itself, and that corrected script has not yet been run from scratch on a clean host.
+The README's advice on changing engines was wrong for llama.cpp ↔ vLLM (it must be `switch`) and
+is corrected.

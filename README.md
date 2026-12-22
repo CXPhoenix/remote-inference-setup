@@ -74,7 +74,7 @@ risu deploy <host> --engine basalt --repo jesdga/Qwen4-35B-A3B-Basalt --file Qwe
 - 模型放在 `/vault` 或 `/team-vault` 這類網路儲存空間時，載入十幾 GB 的模型要等好幾分鐘。部署期間不要關掉視窗或中斷連線。
 - Ubuntu 22.04 的主機（glibc 2.35）跑不動 llama.cpp 與 Basalt 的官方預先編譯版。`risu prepare` 與 Basalt 的部署會自動把 Ubuntu 24.04 的 glibc 與 libstdc++ 放到私有目錄給它們使用，不更動系統的函式庫。
 - `risu prepare --from-source` 改成從原始碼建置 llama.cpp，需要主機已有 CUDA 編譯器 `nvcc`，約十幾分鐘。
-- 一台主機同時只跑一種引擎；要換引擎，先 `risu stop <host>` 再用新的 `--engine` 部署。主機上同時留有兩種部署時，`status`、`verify`、`key`、`stop` 要加 `--engine` 指定。
+- 一台主機同時只跑一種引擎。llama.cpp 與 vLLM 互換用 `risu switch <host> --engine … --model-path …`（兩者共用同一份部署設定，`deploy` 會拒絕換引擎）；與 Basalt 互換則先 `risu stop <host> --engine 原本的引擎`，再用新的 `--engine` 執行 `risu deploy`。主機上同時留有兩種部署時，`status`、`verify`、`key`、`stop` 要加 `--engine` 指定。
 - RISU 只用 SSH 金鑰登入。有密碼保護的金鑰請先用 `ssh-add` 加入 ssh-agent。
 - 受限或私人模型：先在自己的終端機設定環境變數 `HF_TOKEN` 再執行 `risu deploy`，它只在這一次傳到遠端。
 - 下載大模型時請保持連線；中斷後重新執行相同的 `risu deploy` 會接續。
