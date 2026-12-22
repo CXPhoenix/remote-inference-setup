@@ -24,9 +24,9 @@ counts Python code that runs in `risu` child processes.
 
 Brackets name the part of a criterion that this ticket delivers; other tickets deliver the rest.
 
-- [ ] AC-54
-- [ ] AC-55
-- [ ] AC-53 (first deploy and stop)
+- [x] AC-54
+- [x] AC-55
+- [x] AC-53 (first deploy and stop)
 
 Matrix rows (counted from the top of each section, header excluded): section 10: 3, 4, 5.
 
@@ -207,14 +207,38 @@ One-off checks of the stop flow, all on the functions of `deploy_basalt.sh`:
 |---|---|---|
 | Full `/tmp` | `ubuntu:20.04`, digest `sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214`, Bash 5.0.17 | process ended, record removed |
 | Full `/tmp` | `risu-test-sshd`, Bash 5.2.21 | process ended, record removed |
-| `/proc/uptime` that never advances | `risu-test-sshd` with `--privileged` | process ended within the grace period, record removed |
+| `/proc/uptime` that never advances | `risu-test-sshd` with `--privileged` | process that ignores the stop signal ended by force after its grace period of 2 s, record removed |
 | State that cannot be read | `ubuntu:18.04` (Bash 4.4.20), `ubuntu:20.04`, `risu-test-sshd`, each with `--privileged` | exit status 1, message, process alive, record kept, no signal |
+| Main thread ended before the command starts, another thread still runs | `risu-test-sshd` | taken as not running, record removed; left to T-0007 |
 
 Command form, `<scripts>` being the folder with the check scripts, which the master holds for T-0004 and T-0008:
 
 ```bash
 docker run --rm --tmpfs /tmp:size=64k -v "<repo>/src/risu/remote:/r:ro" -v "<scripts>:/x:ro" ubuntu:20.04 bash /x/stop-check.sh fulltmp
 ```
+
+### 2026-12-23 — third review and end-to-end check
+
+Reviewed: `9175acb..8631bf1`, only the stop flow of Basalt and its tests, by one new independent reviewer. No
+finding above low severity in the code. Decided by the master under the user's advance acceptance of 2026-12-22:
+
+| Finding | Decision |
+|---|---|
+| A state that opens but fails while being read (F1) | Fixed: also an error. Checked on Bash 4.4, 5.0 and 5.2 |
+| The health request read a curl configuration file, which could shorten the load limit (F3) | Fixed for the health request |
+| One line of the checks above claimed more than its result showed, one result was missing (F2) | Corrected |
+| Upper limit in row 11, reason of a failed load, a comment, a check without effect (F4 to F7) | Fixed |
+| Reading may block while the kernel holds the process (F8) | Recorded only; no case is known |
+| Bash 4.4 with an empty file (F9) | Tried: no defect |
+| No further review round | The changes are small; the parent checks them and repeats the one-off checks |
+
+End-to-end, on commit 8631bf1, surface: the installed `risu.exe` on Windows against local sshd containers with
+stand-in engines. For llama.cpp, vLLM and Basalt: `preflight`, `deploy` from the hub, `status`, `key`, `verify`,
+`stop`, `restart`, `verify`, `stop`. Every command ended with exit status 0, except `preflight` for llama.cpp,
+because the stand-in did not answer `--version`; it does now, and the test of row 3 starts with `preflight`. The
+Gateway answered 401 without a key, 401 with a wrong key, 200 with the key and 404 outside the API. The API Key
+never changed. `status`, `key` and `stop` also worked on the v0.1.0 fixture of each engine. Not covered: real
+engines and GPUs, a real console, `switch`, `prepare`.
 
 ### 2026-12-23 — coverage report
 
@@ -239,7 +263,7 @@ Before this ticket the same command showed `cli.py` and `deploy.py` at 0%.
 |---|---|---|---|---|
 | Project coverage command (row 1) | `test_coverage.py` | `cli.py` 88%, `deploy.py` 76% | AC-54 | Killed processes write no data |
 | Shipped package files (row 2) | `test_cli.py`, third-party record | no number: not Python | AC-55 | Whether a change to a script is right |
-| CLI, first deployment to stop (row 3) | `test_deployment.py`, 3 engines | as above | AC-53 (first deploy and stop) | Behaviour of real engines (AC-56) |
+| CLI, `preflight`, first deployment to stop (row 3) | `test_deployment.py`, 3 engines | as above | AC-53 (first deploy and stop) | Behaviour of real engines (AC-56) |
 | CLI, Basalt: local model, `verify`, `tunnel`, damaged archive, uncollected and slowly ending processes (rows 4, 9, 10, 11) | `test_basalt.py` | as above | none new | The download of Caddy itself; private glibc and cuBLAS paths (out of scope in the spec); a `stop` while a `restart` replaces the process (T-0024); a process already ending when the command starts (T-0007); what follows ending by force (T-0008, T-0015); a state that cannot be read, checked once by hand because it needs a privileged container |
 | Frozen v0.1.0 scripts (row 5) | `test_v010.py`, 3 engines | no number: Bash and its Python | v0.1.0 fixtures | The `settings` of the fixture have no test yet; a local model, name and context were tried once by hand, `HF_REVISION` and `HF_TOKEN` were not |
 | Remote script, `limits` (row 6) | `test_limits.py`, both scripts | no number | AC-21, AC-30, reply check: default values only | Whether the full default times are obeyed; only shortened ones are |
