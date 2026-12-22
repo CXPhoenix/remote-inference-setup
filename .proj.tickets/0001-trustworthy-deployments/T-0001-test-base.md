@@ -241,9 +241,10 @@ engines and GPUs, a real console, `switch`, `prepare`.
 
 ### 2026-12-23 — coverage report
 
-The numbers below are those of the final gate on `29b434ecdef637c78ca2fe4db2d0f706c68016aa` (last entry). Earlier
-runs of the full suite with `-n 4`, 72 passed each time: 130.71s (empty download cache), 110.04s, 124.73s;
-114.66s, 115.84s, 118.80s after the second review; 118.94s on the gated commit.
+The numbers below are those of the final gate on `303e75014c1495b8243138625366327bf55d5b71` (last entry); the
+gates on `29b434e` and `a7d58dc` gave the same table. Earlier runs of the full suite with `-n 4`, all passed:
+130.71s (empty download cache), 110.04s, 124.73s; 114.66s, 115.84s, 118.80s; 118.94s with 72 tests; 127.65s,
+126.36s, 125.60s and 129.30s with 73 tests.
 
 ```text
 Name                    Stmts   Miss  Cover   Missing
@@ -409,3 +410,55 @@ user's advance acceptance of 2026-12-22:
 | Local path in the recorded output; wording about T-0007 and in the security report | Corrected |
 | The test of the forced end would also pass if the script sent SIGCONT instead of SIGKILL | Known limit, not changed: not a realistic mistake |
 | Review of this change | The committee looks at this small difference only |
+
+### 2026-12-23 — final gate on 303e750
+
+Released by the master for `303e75014c1495b8243138625366327bf55d5b71`; the tree was clean and contained `main` at
+`e0a6bc9d44edc44741f765470eb1233df91a6ccd`. Run once, one test after the other:
+
+```bash
+uv run pytest --cov=risu --cov-report=term-missing
+```
+
+Exit status 0. Output, complete except that `<repo>` replaces the local path:
+
+```text
+============================= test session starts =============================
+platform win32 -- Python 3.14.11, pytest-9.2.0, pluggy-1.7.0
+rootdir: <repo>
+configfile: pyproject.toml
+testpaths: tests
+plugins: cov-7.1.0, xdist-3.9.0
+collected 73 items
+
+tests\test_basalt.py .....                                               [  6%]
+tests\test_cli.py ...............                                        [ 27%]
+tests\test_core.py ..                                                    [ 30%]
+tests\test_coverage.py .                                                 [ 31%]
+tests\test_deployment.py ...                                             [ 35%]
+tests\test_limits.py ...................                                 [ 61%]
+tests\test_parse.py .........                                            [ 73%]
+tests\test_remote_script.py ...                                          [ 78%]
+tests\test_shortened_limits.py .....                                     [ 84%]
+tests\test_transport.py .......                                          [ 94%]
+tests\test_v010.py ....                                                  [100%]
+
+=============================== tests coverage ================================
+______________ coverage: platform win32, python 3.14.11-final-0 _______________
+
+Name                    Stmts   Miss  Cover   Missing
+-----------------------------------------------------
+src\risu\__init__.py        0      0   100%
+src\risu\cli.py           162     20    88%   49-50, 160, 175, 210, 224-229, 278, 284, 290, 296, 303-306, 311
+src\risu\deploy.py         83     20    76%   41, 69, 71, 77, 84, 91, 93, 98, 100, 102, 127, 152, 178-190
+src\risu\preflight.py      38      1    97%   80
+src\risu\transport.py      82      4    95%   113, 155-156, 178
+-----------------------------------------------------
+TOTAL                     365     45    88%
+======================= 73 passed in 401.22s (0:06:41) ========================
+```
+
+HEAD and tree were unchanged afterwards and no test container was left. The coverage report above holds these
+numbers. Only this ticket file changes after the gated commit.
+
+READY TO MERGE at 303e75014c1495b8243138625366327bf55d5b71
