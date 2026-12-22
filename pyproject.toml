@@ -24,3 +24,7 @@ dev = ["pytest", "pytest-cov"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+# 測試用子行程執行 risu；這讓子行程裡跑過的程式碼也算進 coverage。
+patch = ["subprocess"]

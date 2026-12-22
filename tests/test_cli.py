@@ -1,28 +1,10 @@
 """以子行程執行安裝後的 risu，對真正的 sshd 容器驗證輸出與 exit code。"""
 
-import os
+import hashlib
 import subprocess
+from importlib.resources import files
 
-
-def risu(*args: str, env: dict[str, str] | None = None):
-    result = subprocess.run(
-        ["uv", "run", "risu", *args],
-        capture_output=True,
-        env={**os.environ, "PYTHONUTF8": "1", **(env or {})},
-    )
-    return result.returncode, result.stdout.decode("utf-8"), result.stderr.decode("utf-8")
-
-
-def target(host, client_key) -> list[str]:
-    return [
-        "root@127.0.0.1",
-        "--port",
-        str(host.port),
-        "--identity",
-        str(client_key),
-        "--known-hosts",
-        str(host.known_hosts),
-    ]
+from risu_cli import risu, target
 
 
 def test_preflight_passes_on_a_host_that_meets_every_condition(host_b, client_key):
@@ -83,9 +65,9 @@ def test_status_before_any_deployment_reports_it_and_exits_1(host_a, client_key)
     assert "尚未完成首次部署" in out + err
 
 
-def test_deploy_passes_the_model_path_to_the_remote_script(host_b, client_key):
+def test_deploy_passes_the_model_path_to_the_remote_script(fresh_host_b, client_key):
     code, out, err = risu(
-        "deploy", *target(host_b, client_key), "--model-path", "/models/missing.gguf"
+        "deploy", *target(fresh_host_b, client_key), "--model-path", "/models/missing.gguf"
     )
 
     # 假的 llama-server 沒有任何參數說明，部署腳本在檢查它時停下：
@@ -145,22 +127,34 @@ def test_vllm_does_not_accept_a_file_name():
     assert "不接受 --file" in err
 
 
-def test_vllm_deploy_reaches_the_script_which_reports_vllm_missing(host_b, client_key):
+def test_vllm_deploy_reaches_the_script_which_reports_vllm_missing(fresh_host_b, client_key):
     code, out, err = risu(
-        "deploy", *target(host_b, client_key), "--engine", "vllm", "--model-path", "/models"
+        "deploy", *target(fresh_host_b, client_key), "--engine", "vllm", "--model-path", "/models"
     )
 
     assert code == 1
     assert "vllm" in (out + err).lower()
 
 
-def test_bundled_reference_script_matches_its_recorded_hash():
-    import hashlib
-    import re
-    from importlib.resources import files
+# 第三方腳本取得當下的雜湊（LF 行尾）。寫死在這裡，紀錄的兩欄一起改也會被發現。
+_AS_OBTAINED = {
+    "deploy_student_llama.sh": "49ca519a9c352864a355ecce8a0a9c9db39f2d5848f0090d2f3b1a0d383684fd",
+    "prepare_linux_server.sh": "6fb8820e382949316f2b0fde9d549d8c7f5244ea56c49a5c170ed6809a6c98b8",
+}
 
+
+def test_every_third_party_script_is_recorded_as_obtained_and_as_shipped():
     remote = files("risu").joinpath("remote")
-    recorded = re.search(r"`([0-9a-f]{64})`", remote.joinpath("SOURCES.md").read_text("utf-8"))
-    script = remote.joinpath("deploy_student_llama.sh").read_bytes().replace(b"\r\n", b"\n")
+    record = remote.joinpath("SOURCES.md").read_text("utf-8")
+    rows = [
+        [cell.strip().strip("`") for cell in line.split("|")[1:-1]]
+        for line in record.splitlines()
+        if line.startswith("| `")
+    ]
+    # 來源是網址的那幾列就是第三方腳本。
+    third_party = {name: hashes for name, source, _, *hashes in rows if "://" in source}
 
-    assert hashlib.sha256(script).hexdigest() == recorded.group(1)
+    assert set(third_party) == set(_AS_OBTAINED)
+    for name, hashes in third_party.items():
+        shipped = remote.joinpath(name).read_bytes().replace(b"\r\n", b"\n")
+        assert hashes == [_AS_OBTAINED[name], hashlib.sha256(shipped).hexdigest()], name

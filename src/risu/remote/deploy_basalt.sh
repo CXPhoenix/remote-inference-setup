@@ -227,10 +227,8 @@ CADDY="$APP/bin/caddy-$CADDY_VERSION"
 if [[ ! -x "$CADDY" ]]; then
   archive="caddy_${CADDY_VERSION}_linux_amd64.tar.gz"
   say "下載 Caddy $CADDY_VERSION 並比對已查核 SHA-256…"
-  curl -fL --retry 3 -o "$APP/cache/$archive" \
-    "https://github.com/caddyserver/caddy/releases/download/v$CADDY_VERSION/$archive"
-  printf '%s  %s\n' "$CADDY_SHA256_AMD64" "$APP/cache/$archive" | sha256sum -c - >&2 \
-    || { rm -f "$APP/cache/$archive"; fail 'Caddy SHA-256 不符，拒絕執行下載內容。'; }
+  fetch "https://github.com/caddyserver/caddy/releases/download/v$CADDY_VERSION/$archive" \
+    "$CADDY_SHA256_AMD64" "$APP/cache/$archive"
   tar -xzf "$APP/cache/$archive" -C "$APP/cache" caddy
   install -m 700 "$APP/cache/caddy" "$CADDY"
   rm -f "$APP/cache/caddy" "$APP/cache/$archive"

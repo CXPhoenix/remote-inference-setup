@@ -1,0 +1,380 @@
+#!/usr/bin/env bash
+# RISU：在 Remote Host 上部署 Basalt（https://github.com/jesdga95/basalt）。
+# 用法：deploy_basalt.sh [deploy|switch|status|verify|restart|stop]
+# 設定一律由環境變數傳入；留白代表沿用已保存的設定。
+#   MODEL_SOURCE=local        LOCAL_MODEL_PATH=/abs/model.basalt
+#   MODEL_SOURCE=huggingface  MODEL_REPO=owner/repo  MODEL_FILE=name.basalt  [HF_REVISION=main]
+#   MODEL_NAME（API 的模型名稱） CTX_SIZE（max-context）
+#   PUBLIC_PORT（Gateway，預設 18081） PRIVATE_PORT（Basalt，只綁 loopback，預設 18080）
+#   BASALT_HOME（已安裝的 Basalt 資料夾；留白則尋找，找不到就下載釘住版本的官方 release）
+# Gateway 是 Caddy：它完整比對 Bearer Key、限制方法與路徑，再轉給只綁 loopback 的 Basalt。
+# v0.1.0 只支援 x86_64。
+# 成功的 deploy／switch，stdout 的最後一行就是 API Key。
+set +x
+set -Eeuo pipefail
+umask 077
+
+ACTION="${1:-deploy}"
+APP=/workspace/basalt-llm
+CONFIG="$APP/basalt_config.json"
+SAVED="$APP/risu.env"
+KEY="$APP/secrets/api-key.txt"
+PIDFILE="$APP/run/basalt.pid"
+LOG="$APP/logs/basalt.log"
+CADDYFILE="$APP/caddy/Caddyfile"
+CADDY_PIDFILE="$APP/run/caddy.pid"
+CADDY_LOG="$APP/logs/caddy.log"
+
+# 釘住的官方 release 與其 SHA-256（取自該 release 的 release.json，2026-12-22）。
+BASALT_VERSION=0.10.0
+BASALT_SHA256_AMD64=9770620da927d1cb6e6d3e0a5235f04f3cd12d49457ae837060ded0833251392
+# Ubuntu 22.04 這類 glibc 低於 2.38 的主機：官方預先編譯版無法直接執行。做法是把 Ubuntu 24.04 的
+# glibc 與 libstdc++ 解到私有目錄，再用 patchelf 讓 Basalt 的執行檔改用它們；不動系統的函式庫。
+SYSROOT_URL=https://archive.ubuntu.com/ubuntu/pool/main/g
+LIBC_DEB=glibc/libc6_2.39-0ubuntu8.13_amd64.deb
+LIBC_SHA256=e6fe66bfd5bbb40043020611458689937464965f928832128bb952deb6c4e37f
+LIBGCC_DEB=gcc-14/libgcc-s1_14.2.0-4ubuntu2~24.04.2_amd64.deb
+LIBGCC_SHA256=7f73898296df2842701361260233d9938c7d3b4a8bbdf358db315ad7f156f193
+LIBSTDCPP_DEB=gcc-14/libstdc++6_14.2.0-4ubuntu2~24.04.2_amd64.deb
+LIBSTDCPP_SHA256=6bbdae98df0b6ecaa52f552a6c09669f9b36421fa7f1062b364b08eef4caf82d
+PATCHELF_WHEEL=b3/d8/b261671a4064a145ae8129c5585ac79d121d852055043d03b66ee0aa4653/patchelf-0.19.3.0-py3-none-manylinux1_x86_64.manylinux_2_5_x86_64.musllinux_1_1_x86_64.whl
+PATCHELF_SHA256=1668a30fcc414debbb1604cd0a361b2f28a33a0ff6e74a74bc71766ee746e21f
+# 主機沒有 CUDA 13 的 cuBLAS 時，改用 llama.cpp 官方 release 附的 CUDA 13.5 執行期函式庫。
+CUDART_TAG=b12864
+CUDART_FILE=cudart-llama-b12864-bin-ubuntu-cuda-13.5-x64.tar.gz
+CUDART_SHA256=c8bac87371713312b3eef65b616c87356c718bbb218e8287b220d942b5c91782
+
+# Caddy 的版本與 SHA-256 與 deploy_student_llama.sh 查核的相同（2026-11-20）。
+CADDY_VERSION=2.11.9
+CADDY_SHA256_AMD64=5b8cb7faf8726a2028ad96a66e54e6e81e8f361bc6175e5d22bbd997cc5177fb
+
+say() { printf '%s\n' "$*" >&2; }
+fail() { printf '[ERROR] %s\n' "$*" >&2; exit 1; }
+
+case "$ACTION" in
+  deploy|switch|status|verify|restart|stop) [[ $# -le 1 ]] || fail '此動作不接受額外參數。' ;;
+  *) fail '用法：[deploy|switch|status|verify|restart|stop]' ;;
+esac
+[[ "$EUID" -eq 0 ]] || fail '請以 root 執行。'
+[[ "$(uname -s)" == Linux ]] || fail '僅支援 Linux。'
+[[ "$(uname -m)" == x86_64 ]] || fail 'RISU v0.1.0 僅支援 x86_64。'
+PLATFORM=linux-x64; SHA="$BASALT_SHA256_AMD64"
+command -v curl >/dev/null || fail '找不到 curl，請先安裝。'
+
+if [[ "$ACTION" != deploy && ! -s "$SAVED" ]]; then
+  fail '尚未完成首次部署。請先執行 deploy。'
+fi
+mkdir -p "$APP"/{secrets,logs,run,models,tools,bin,caddy,data,cache}
+chmod 700 "$APP/secrets" "$APP/caddy"
+
+# ---------- 已保存的設定 ----------
+saved() { [[ -s "$SAVED" ]] && sed -n "s/^$1=//p" "$SAVED" | head -n 1 || true; }
+S_HOME="$(saved BASALT_HOME)"; S_MODEL="$(saved MODEL)"; S_NAME="$(saved NAME)"
+S_CTX="$(saved CTX)"; S_PORT="$(saved PORT)"; S_PRIVATE="$(saved PRIVATE)"
+
+# running_pid <pidfile> <程式名稱>：只承認本腳本啟動、而且仍是該程式的 PID。
+running_pid() {
+  local pid
+  [[ -s "$1" ]] || return 1
+  pid="$(cat "$1")"
+  [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null \
+    && grep -qa "$2" "/proc/$pid/cmdline" 2>/dev/null && printf '%s' "$pid"
+}
+
+stop_one() {
+  local pid i
+  pid="$(running_pid "$1" "$2")" || { rm -f "$1"; return 0; }
+  kill "$pid" 2>/dev/null || true
+  for i in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+  kill -0 "$pid" 2>/dev/null && kill -KILL "$pid" 2>/dev/null || true
+  rm -f "$1"
+}
+
+stop_server() {
+  stop_one "$CADDY_PIDFILE" caddy
+  stop_one "$PIDFILE" basalt
+}
+
+# 直接問 loopback 上的 Basalt，不經 Gateway（Gateway 不轉送 /health）。
+health() { curl -fsS --max-time 5 -H "Authorization: Bearer $(cat "$KEY")" "http://127.0.0.1:$1/health" 2>/dev/null; }
+
+if [[ "$ACTION" == status ]]; then
+  if pid="$(running_pid "$PIDFILE" basalt)"; then say "basalt: running PID $pid"; else say 'basalt: stopped'; fi
+  if pid="$(running_pid "$CADDY_PIDFILE" caddy)"; then say "caddy: running PID $pid"; else say 'caddy: stopped'; fi
+  say "模型：${S_NAME:-尚未部署}"
+  say "推論引擎：basalt（$S_HOME）"
+  say "Gateway：caddy；公開 Port：${S_PORT}；Backend：${S_PRIVATE}"
+  exit 0
+fi
+if [[ "$ACTION" == stop ]]; then
+  stop_server
+  say '本腳本管理的服務已停止；模型、設定與金鑰均保留。'
+  exit 0
+fi
+
+verify() {
+  local port="$1" name="$2" body reply
+  body="{\"model\":\"$name\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the word ready.\"}],\"max_tokens\":32,\"reasoning_effort\":\"none\"}"
+  reply="$(curl -fsS --max-time 300 "http://127.0.0.1:$port/v1/chat/completions" \
+    -H 'Content-Type: application/json' -H "Authorization: Bearer $(cat "$KEY")" -d "$body")" \
+    || fail '驗證失敗：/v1/chat/completions 沒有成功回應。請看 '"$LOG"
+  [[ "$reply" == *'"choices"'* ]] || fail "驗證失敗：回應不含 choices：${reply:0:300}"
+  code="$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/v1/models" || true)"
+  [[ "$code" == 401 ]] || fail "驗證失敗：未帶 API Key 的請求應得到 401，實際是 $code。"
+  say '本機驗證完成：經 Gateway 帶 API Key 的請求成功，未帶 Key 的請求得到 401。'
+}
+
+if [[ "$ACTION" == verify ]]; then
+  running_pid "$PIDFILE" basalt >/dev/null || fail 'basalt 沒有在執行。請先 deploy 或 restart。'
+  running_pid "$CADDY_PIDFILE" caddy >/dev/null || fail 'Gateway（caddy）沒有在執行。請先 deploy 或 restart。'
+  verify "$S_PORT" "$S_NAME"
+  exit 0
+fi
+
+# ---------- deploy / switch / restart ----------
+exec 9> "$APP/run/setup.lock"
+command -v flock >/dev/null && { flock -n 9 || fail '另一份部署正在執行。'; }
+
+# uv：Basalt 的伺服器環境與模型下載都需要它。
+UV="$(command -v uv || true)"
+[[ -n "$UV" || ! -x "$APP/tools/uv" ]] || UV="$APP/tools/uv"
+if [[ -z "$UV" ]]; then
+  say '找不到 uv，安裝到 '"$APP/tools"'（官方安裝腳本，不修改 shell 設定）…'
+  curl -LsSf https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL="$APP/tools" sh >&2
+  UV="$APP/tools/uv"
+  [[ -x "$UV" ]] || fail 'uv 安裝失敗。'
+fi
+
+# Basalt 本體。
+find_basalt() {
+  local dir
+  for dir in "${BASALT_HOME:-}" "$S_HOME" "$APP/basalt-v$BASALT_VERSION-$PLATFORM" /workspace/basalt /opt/basalt; do
+    [[ -n "$dir" && -x "$dir/bin/basalt" && -f "$dir/pyproject.toml" ]] && { printf '%s' "$dir"; return 0; }
+  done
+  return 1
+}
+if ! HOME_DIR="$(find_basalt)"; then
+  [[ -z "${BASALT_HOME:-}" ]] || fail "BASALT_HOME=$BASALT_HOME 裡找不到 bin/basalt 與 pyproject.toml。"
+  archive="basalt-v$BASALT_VERSION-$PLATFORM.tar.gz"
+  say "下載 Basalt v$BASALT_VERSION（$PLATFORM）…"
+  curl -fL --retry 3 -o "$APP/tools/$archive" \
+    "https://github.com/jesdga95/basalt/releases/download/v$BASALT_VERSION/$archive"
+  printf '%s  %s\n' "$SHA" "$APP/tools/$archive" | sha256sum -c - >&2 \
+    || { rm -f "$APP/tools/$archive"; fail 'Basalt 壓縮檔的 SHA-256 不符，已刪除。'; }
+  tar -xzf "$APP/tools/$archive" -C "$APP"
+  rm -f "$APP/tools/$archive"
+  HOME_DIR="$(find_basalt)" || fail '解壓後找不到 bin/basalt。'
+fi
+say "Basalt：$HOME_DIR"
+
+# fetch <網址> <sha256> <存放路徑>：已存在且雜湊相符就不重抓；雜湊不符一律拒絕。
+fetch() {
+  if ! printf '%s  %s\n' "$2" "$3" | sha256sum -c --status 2>/dev/null; then
+    curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o "$3.part" "$1"
+    printf '%s  %s\n' "$2" "$3.part" | sha256sum -c --status || { rm -f "$3.part"; fail "SHA-256 不符：$1"; }
+    mv -f "$3.part" "$3"
+  fi
+}
+
+if ! ( cd "$HOME_DIR" && ./bin/basalt --version >/dev/null 2>&1 ); then
+  say '這台主機的 glibc 太舊，改讓 Basalt 使用私有的 Ubuntu 24.04 glibc 與 libstdc++…'
+  for tool in dpkg-deb python3; do command -v "$tool" >/dev/null || fail "需要 $tool 才能處理舊版 glibc。"; done
+  SYSROOT="$APP/sysroot-amd64"; LIBDIR="$SYSROOT/usr/lib/x86_64-linux-gnu"
+  mkdir -p "$SYSROOT"
+  for item in "$LIBC_DEB $LIBC_SHA256" "$LIBGCC_DEB $LIBGCC_SHA256" "$LIBSTDCPP_DEB $LIBSTDCPP_SHA256"; do
+    set -- $item
+    fetch "$SYSROOT_URL/$1" "$2" "$APP/cache/${1##*/}"
+    dpkg-deb -x "$APP/cache/${1##*/}" "$SYSROOT"
+  done
+  set --
+  fetch "https://files.pythonhosted.org/packages/$PATCHELF_WHEEL" "$PATCHELF_SHA256" "$APP/cache/patchelf.whl"
+  python3 -c 'import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    (member,) = [n for n in z.namelist() if n.endswith("/scripts/patchelf")]
+    open(sys.argv[2], "wb").write(z.read(member))' "$APP/cache/patchelf.whl" "$APP/tools/patchelf"
+  chmod 700 "$APP/tools/patchelf"
+  [[ -x "$LIBDIR/ld-linux-x86-64.so.2" ]] || fail '私有 glibc 解開後找不到動態載入器。'
+  for file in "$HOME_DIR"/bin/basalt "$HOME_DIR"/bin/basalt-bench "$HOME_DIR"/bin/basalt-device "$HOME_DIR"/bin/basalt-vision; do
+    [[ -f "$file" ]] || continue
+    "$APP/tools/patchelf" --set-interpreter "$LIBDIR/ld-linux-x86-64.so.2" --force-rpath --set-rpath "$LIBDIR" "$file"
+  done
+  ( cd "$HOME_DIR" && ./bin/basalt --version >&2 ) || fail '套用私有 glibc 後 Basalt 仍無法執行。'
+fi
+
+# CUDA 13 的 cuBLAS：只加進 Basalt 自己的 LD_LIBRARY_PATH。
+CUBLAS_DIR=''
+for dir in /usr/local/cuda-13*/lib64 /usr/local/cuda/lib64 "$APP/cuda/${CUDART_FILE%.tar.gz}"; do
+  [[ -r "$dir/libcublas.so.13" && -r "$dir/libcublasLt.so.13" ]] && { CUBLAS_DIR="$dir"; break; }
+done
+if [[ -z "$CUBLAS_DIR" ]]; then
+  say '主機沒有 CUDA 13 的 cuBLAS，下載 llama.cpp 官方附的 CUDA 13.5 執行期函式庫（約 600 MB）…'
+  mkdir -p "$APP/cuda"
+  fetch "https://github.com/ggml-org/llama.cpp/releases/download/$CUDART_TAG/$CUDART_FILE" "$CUDART_SHA256" "$APP/cache/$CUDART_FILE"
+  tar -xzf "$APP/cache/$CUDART_FILE" -C "$APP/cuda"
+  CUBLAS_DIR="$(dirname "$(find "$APP/cuda" -name 'libcublas.so.13' | head -n 1)")"
+  [[ -r "$CUBLAS_DIR/libcublas.so.13" ]] || fail '解壓後找不到 libcublas.so.13。'
+  rm -f "$APP/cache/$CUDART_FILE"
+fi
+say "cuBLAS 13：$CUBLAS_DIR"
+export LD_LIBRARY_PATH="$CUBLAS_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+( cd "$HOME_DIR" && "$UV" sync >&2 ) || fail 'uv sync 失敗。'
+( cd "$HOME_DIR" && PATH="$(dirname "$UV"):$PATH" ./bin/basalt doctor >&2 ) \
+  || fail 'basalt doctor 沒有通過；請依上面每一行的說明處理（驅動 R580+、Blackwell GPU、CUDA 13 cuBLAS）。'
+
+# Gateway：Caddy，釘住版本並比對 SHA-256。
+CADDY="$APP/bin/caddy-$CADDY_VERSION"
+if [[ ! -x "$CADDY" ]]; then
+  archive="caddy_${CADDY_VERSION}_linux_amd64.tar.gz"
+  say "下載 Caddy $CADDY_VERSION 並比對已查核 SHA-256…"
+  curl -fL --retry 3 -o "$APP/cache/$archive" \
+    "https://github.com/caddyserver/caddy/releases/download/v$CADDY_VERSION/$archive"
+  printf '%s  %s\n' "$CADDY_SHA256_AMD64" "$APP/cache/$archive" | sha256sum -c - >&2 \
+    || { rm -f "$APP/cache/$archive"; fail 'Caddy SHA-256 不符，拒絕執行下載內容。'; }
+  tar -xzf "$APP/cache/$archive" -C "$APP/cache" caddy
+  install -m 700 "$APP/cache/caddy" "$CADDY"
+  rm -f "$APP/cache/caddy" "$APP/cache/$archive"
+fi
+
+# 模型與設定。
+NAME="${MODEL_NAME:-$S_NAME}"; CTX="${CTX_SIZE:-${S_CTX:-8192}}"; PORT="${PUBLIC_PORT:-${S_PORT:-18081}}"
+PRIVATE="${PRIVATE_PORT:-${S_PRIVATE:-18080}}"
+MODEL="$S_MODEL"
+if [[ "$ACTION" != restart ]]; then
+  case "${MODEL_SOURCE:-}" in
+    local)
+      MODEL="${LOCAL_MODEL_PATH:-}"
+      [[ "$MODEL" == /* ]] || fail 'LOCAL_MODEL_PATH 必須是絕對路徑。'
+      ;;
+    huggingface)
+      [[ "${MODEL_REPO:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || fail 'MODEL_REPO 請填 owner/repo。'
+      [[ "${MODEL_FILE:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_./-]*\.basalt$ && "$MODEL_FILE" != *..* ]] \
+        || fail 'MODEL_FILE 必須是倉庫內的 .basalt 檔名。'
+      target="$APP/models/${MODEL_REPO//\//--}"
+      say "下載／檢查：$MODEL_REPO / $MODEL_FILE"
+      "$UV" tool run --from huggingface-hub hf download "$MODEL_REPO" "$MODEL_FILE" \
+        --revision "${HF_REVISION:-main}" --local-dir "$target" >&2 || fail '模型下載失敗。'
+      MODEL="$target/$MODEL_FILE"
+      ;;
+    '') [[ -n "$MODEL" ]] || fail '首次部署需要指定模型（--model-path，或 --repo 加 --file）。' ;;
+    *) fail 'MODEL_SOURCE 只接受 local 或 huggingface。' ;;
+  esac
+fi
+[[ -f "$MODEL" && "$MODEL" == *.basalt ]] || fail "找不到 .basalt 模型檔：$MODEL"
+[[ "$NAME" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$ ]] || fail 'MODEL_NAME 請用英數、點、底線、連字號，最多 80 字元。'
+[[ "$CTX" =~ ^[1-9][0-9]*$ ]] || fail 'CTX_SIZE 必須是正整數。'
+[[ "$PORT" =~ ^[1-9][0-9]*$ && "$PORT" -le 65535 ]] || fail 'PUBLIC_PORT 必須是 1–65535。'
+[[ "$PRIVATE" =~ ^[1-9][0-9]*$ && "$PRIVATE" -le 65535 && "$PRIVATE" != "$PORT" ]] \
+  || fail 'PRIVATE_PORT 必須是 1–65535，且不同於 PUBLIC_PORT。'
+[[ "$MODEL" != *'"'* && "$MODEL" != *\\* ]] || fail '模型路徑不可含引號或反斜線。'
+
+if [[ ! -s "$KEY" ]]; then
+  ( set +o pipefail; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' | sed 's/^/sk-risu-/' > "$KEY.tmp" )
+  mv -f "$KEY.tmp" "$KEY"
+fi
+chmod 600 "$KEY"
+
+# Basalt 只綁 loopback；Host 檢查交給 Gateway，所以這裡放行轉送進來的 Host。
+printf '{\n  "version": 2,\n  "models": [{ "model": "%s", "alias": "%s", "gpu": 0, "max-context": %s }],\n  "server": { "host": "127.0.0.1", "port": %s, "allowed-host": ["*"] }\n}\n' \
+  "$MODEL" "$NAME" "$CTX" "$PRIVATE" > "$CONFIG.tmp"
+mv -f "$CONFIG.tmp" "$CONFIG"
+
+# Caddyfile 與 deploy_student_llama.sh 產生的相同：完整比對 Key、只放行三條 API 路徑。
+# Key 只含 [a-z0-9-]，不含 Caddyfile 的特殊字元。
+cat > "$CADDYFILE.tmp" <<CADDYFILE_EOF
+{
+    admin off
+    persist_config off
+    auto_https off
+    grace_period 20s
+    servers {
+        protocols h1
+        timeouts {
+            read_header 20s
+            read_body 60s
+            write 0s
+            idle 120s
+        }
+    }
+}
+http://:$PORT {
+    bind 0.0.0.0
+    @unauthorized {
+        not vars_regexp auth {http.request.header.Authorization} "^Bearer (?:$(cat "$KEY"))\$"
+    }
+    @models {
+        method GET
+        path_regexp models ^/v1/models\$
+    }
+    @inference {
+        method POST
+        path_regexp inference ^/v1/(chat/completions|completions)\$
+    }
+    route {
+        header Cache-Control no-store
+        respond @unauthorized "Unauthorized" 401
+        request_body {
+            max_size 4194304
+        }
+        reverse_proxy @models 127.0.0.1:$PRIVATE {
+            transport http {
+                dial_timeout 20s
+                response_header_timeout 3600s
+                read_timeout 3600s
+                write_timeout 3600s
+            }
+        }
+        reverse_proxy @inference 127.0.0.1:$PRIVATE {
+            transport http {
+                dial_timeout 20s
+                response_header_timeout 3600s
+                read_timeout 3600s
+                write_timeout 3600s
+            }
+        }
+        respond "Not Found" 404
+    }
+}
+CADDYFILE_EOF
+chmod 600 "$CADDYFILE.tmp"
+mv -f "$CADDYFILE.tmp" "$CADDYFILE"
+export XDG_DATA_HOME="$APP/data" XDG_CONFIG_HOME="$APP/caddy"
+"$CADDY" validate --config "$CADDYFILE" --adapter caddyfile >&2 || fail 'Caddyfile 驗證失敗。'
+
+printf 'BASALT_HOME=%s\nMODEL=%s\nNAME=%s\nCTX=%s\nPORT=%s\nPRIVATE=%s\n' \
+  "$HOME_DIR" "$MODEL" "$NAME" "$CTX" "$PORT" "$PRIVATE" > "$SAVED.tmp"
+mv -f "$SAVED.tmp" "$SAVED"
+
+stop_server
+say "啟動 basalt serve（loopback port $PRIVATE，模型 $NAME）…"
+# 背景子 shell 以 exec 換成 basalt，$! 才是 basalt 自己的 PID；輸出全部導向記錄檔，
+# 否則留著的子 shell 會握住 SSH 的輸出管線，讓 Operator 端永遠等不到結束。
+(
+  cd "$HOME_DIR" || exit 1
+  export PATH="$(dirname "$UV"):$PATH"
+  exec setsid nohup ./bin/basalt serve --config "$CONFIG" --api-key-file "$KEY"
+) >> "$LOG" 2>&1 < /dev/null 9>&- &
+echo $! > "$PIDFILE"
+
+loaded=0
+for i in $(seq 1 360); do
+  running_pid "$PIDFILE" basalt >/dev/null || { tail -n 30 "$LOG" >&2 || true; fail 'basalt 啟動後隨即結束；上面是記錄檔的最後幾行。'; }
+  if reply="$(health "$PRIVATE")" && [[ "$reply" =~ \"loaded\"[[:space:]]*:[[:space:]]*true ]]; then loaded=1; break; fi
+  (( i % 12 == 0 )) && say "仍在載入模型…（已等 $((i * 5)) 秒）"
+  sleep 5
+done
+(( loaded )) || fail "等了 30 分鐘模型仍未載入完成。請看 $LOG"
+
+say "啟動 Gateway（caddy，port $PORT）…"
+( exec setsid nohup "$CADDY" run --config "$CADDYFILE" --adapter caddyfile ) >> "$CADDY_LOG" 2>&1 < /dev/null 9>&- &
+echo $! > "$CADDY_PIDFILE"
+for i in $(seq 1 40); do
+  code="$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/v1/models" 2>/dev/null || true)"
+  [[ "$code" == 401 ]] && break
+  running_pid "$CADDY_PIDFILE" caddy >/dev/null || { tail -n 20 "$CADDY_LOG" >&2 || true; fail 'caddy 啟動後隨即結束；上面是記錄檔的最後幾行。'; }
+  sleep 0.5
+done
+[[ "$code" == 401 ]] || fail "Gateway 沒有就緒（未帶 Key 的請求得到 $code，應為 401）。請看 $CADDY_LOG"
+verify "$PORT" "$NAME"
+say "Base URL（經 risu tunnel）：http://127.0.0.1:$PORT/v1　模型名稱：$NAME"
+cat "$KEY"
