@@ -1,0 +1,160 @@
+# 測試基礎使用說明
+
+寫給要實作 T-0002 到 T-0028 的人。測試用 Docker 容器充當 Remote Host；Docker 無法使用時測試會失敗，不會略過。
+
+## 怎麼跑
+
+```bash
+uv sync
+uv run pytest                                          # 全部
+uv run pytest tests/test_basalt.py                     # 一個檔案
+uv run pytest tests/test_basalt.py -k nobody           # 一個測試
+uv run pytest --cov=risu --cov-report=term-missing     # 含 coverage
+```
+
+要同時跑幾個檔案，就各開一個 pytest 行程（容器名稱帶隨機碼，不會撞名）。同一時間最多 3 到 4 個容器。coverage 只在單一行程量。
+
+不要加 `-p no:cacheprovider`：下載快取放在 pytest 的 cache 目錄。
+
+## new_host：自己的部署容器
+
+每呼叫一次開一個容器，測試結束時移除，失敗也一樣。容器裡有假的 `nvidia-smi`、引擎替身、模型下載站替身、`/models` 底下的本機模型與預先放好的 Caddy 壓縮檔。容器解析不到公開的網域名稱，套件只能從 `/opt/risu-test/packages` 安裝。
+
+```python
+def test_example(new_host, client_key):
+    machine = new_host(environment={"RISU_LOAD_LIMIT_SECONDS": "4"})
+    code, out, err = risu("deploy", *target(machine, client_key), "--model-path", "/models/local.gguf")
+```
+
+- 位置參數是額外的 `docker run` 選項，例如 `new_host("--memory", "2g")`。
+- `command=(...)` 取代 image 的啟動指令，要自己啟動 sshd。例如讓 PID 1 不回收子行程：`new_host(command=("sh", "-c", "/usr/sbin/sshd -D -e & exec sleep infinity"))`。
+- `environment` 寫進 `/etc/environment`。不要用 `docker run -e`：sshd 為每個 session 重新建立環境變數，容器的環境變數傳不到 SSH session。
+
+不做部署、只讀取的測試用 session 共用的 `host_a`（沒有 GPU）與 `host_b`（有假 GPU）。
+
+## risu() 與 start_risu()
+
+```python
+code, out, err = risu("status", *target(machine, client_key))   # 最多等 120 秒
+run = start_risu("tunnel", *target(machine, client_key))
+try:
+    run.output()      # 到目前為止的 (stdout, stderr)
+    run.interrupt()   # 像按下 Ctrl+C
+    run.wait(30)      # 逾時會結束整個行程樹並丟出 TimeoutError
+finally:
+    run.kill()
+```
+
+兩者執行的都是安裝好的 `risu`。`HF_TOKEN` 與 `HUGGING_FACE_HUB_TOKEN` 會從繼承的環境移除，測試需要時用 `env={"HF_TOKEN": "假的值"}` 給。
+
+## 引擎替身
+
+三個都是 Python 程式，共用 `stand_ins/standin.py`。帶有效 Key 的 `POST /v1/chat/completions` 回固定內容 `OK`，`stream` 為真時回一段 SSE 加 `[DONE]`。回應內容依下列固定版本的原始碼：
+
+| 替身 | 回報內容 | 依據 |
+|---|---|---|
+| `llama-server` | `/health` 公開；`/props`（`model_alias`、`model_path`）與 `/v1/models` 要 Key | llama.cpp b12864 `tools/server/server-http.cpp`、`server-context.cpp` |
+| `vllm` | 只有 `/v1` 開頭的路徑要 Key；`/v1/models` 的 `root` 是模型路徑 | vLLM 0.24.0 `vllm/entrypoints/openai/models/serving.py`、`vllm/entrypoints/serve/utils/server_utils.py` |
+| `basalt` | `/health`（含 `loaded`）公開；`/props` 與 `/v1/models` 要 Key | Basalt v0.10.0 `serve/handler.py`、`serve/handler_pages.py` |
+
+例：`probes.loaded_model(machine.container, "basalt", key)` 回傳服務回報的模型名稱與路徑。
+
+## 行為檔與事件紀錄
+
+行為檔在容器的 `/opt/risu-test/behaviour/`，指令執行前設定：
+
+| 名稱 | 效果 |
+|---|---|
+| `never-listen` | 記下 `started` 後不開始監聽；收到 SIGTERM 仍會結束 |
+| `reply-delay` | 內容是秒數；帶有效 Key 的對話請求記下 `chat` 後才延遲回覆 |
+
+事件紀錄在 `/opt/risu-test/log/<替身>.jsonl`，事件有 `started`、`listening`、`chat`，不記 Key。時間是容器的 monotonic clock，量間隔時用 `probes.clock()` 取同一個時鐘，不要用牆鐘。
+
+```python
+set_behaviour(container, "reply-delay", "60")
+since = clock(container)
+...
+asked = [e["time"] for e in events(container, "basalt") if e["event"] == "chat" and e["time"] > since]
+clear_behaviour(container, "reply-delay")
+```
+
+停不下來的行程用 `pids_named()`、`send_signal(..., "STOP")`、`wait_for_sigterm()`、`wait_until_gone()`。指令放在 `try`，`finally` 裡呼叫 `run.kill()` 並送 `CONT`，斷言失敗才不會留下卡住的指令。
+
+### 增加一種失敗模式
+
+1. 在 `stand_ins/standin.py` 要出錯的位置讀 `behaviour("名稱")`；沒有這個檔時行為不變。
+2. 測試要從那個時間點起算時，同時用 `record()` 記一個事件。
+3. 在測試用 `set_behaviour(container, "名稱", 值)` 開啟，並更新上面的表格。
+
+```python
+if behaviour("health-error") is not None and self.path == "/health":
+    return self.reply(503, {})
+```
+
+## 模型下載站替身
+
+`stand_ins/hub.py` 在容器的 `127.0.0.1:8099`，`HF_ENDPOINT` 指向它。`risu-test/llama`、`risu-test/vllm`、`risu-test/basalt` 各有兩個版本（`models.OLDER`、`models.NEWER`），`main` 預設指向新版。
+
+```python
+point_main(machine.container, models.OLDER)
+```
+
+目前不支援 Range 請求，也沒有慢速下載模式。
+
+## v010_deployment：既有的 v0.1.0 Deployment
+
+```python
+machine = new_host()
+v010_deployment(machine, "vllm")   # "llama.cpp"、"vllm" 或 "basalt"
+v010_deployment(other, "llama.cpp", {"MODEL_SOURCE": "local", "LOCAL_MODEL_PATH": "/models/local.gguf"})
+```
+
+第三個參數是另外加上或取代的環境變數。部署期間 `main` 指向舊版，結束後移到新版。第一次部署沒有成功時會再執行一次，兩次都失敗才丟出錯誤。`tests/v0_1_0/` 是凍結的檔案，永遠不修改。
+
+## 時間限制
+
+值是 1 到 999999 的整數秒；其他值（含空字串）一律用預設值。
+
+| 名稱 | 用途 | classic | Basalt |
+|---|---|---|---|
+| `RISU_LOAD_LIMIT_SECONDS` | 等引擎載入模型 | 900 | 1800 |
+| `RISU_REPLY_LIMIT_SECONDS` | 驗證時等回覆 | 300 | 300 |
+| `RISU_ENGINE_GRACE_SECONDS` | 停止引擎的寬限 | 45 | 60 |
+| `RISU_GATEWAY_GRACE_SECONDS` | 停止 Gateway 的寬限 | 45 | 45 |
+| `RISU_VLLM_WORKER_GRACE_SECONDS` | vLLM 工作程序的寬限 | 20 | 無 |
+
+classic 是 `deploy_student_llama.sh`（llama.cpp 與 vLLM）。classic 沒有指定 Gateway 寬限時，實際用 45 與 `shutdown_grace + 15` 中較大的值。vLLM 工作程序的寬限在服務啟動時固定，要在 `deploy` 或 `restart` 之前設定，而且引擎寬限要比它長。
+
+測試用 `new_host(environment={...})` 縮短限制。兩支腳本都有 `limits` 動作，印出目前生效的值；它只讀環境變數，不需要 Deployment，也不寫任何檔案，CLI 不提供：
+
+```bash
+docker exec -i -e RISU_LOAD_LIMIT_SECONDS=4 <容器> bash -s limits < src/risu/remote/deploy_basalt.sh
+```
+
+`limits` 印的是環境變數與預設值的結果，不讀 Deployment 的 `shutdown_grace`。
+
+界線：這些限制與 `HF_ENDPOINT` 不是 Deployment 的選項。RISU 不比較、不儲存它們，也不會出現在印出的指令裡。
+
+## 修改第三方腳本
+
+`src/risu/remote/SOURCES.md` 裡來源是網址的腳本，修改後要更新「隨套件發行」欄的 SHA-256；「取得時」欄不改。`uv run pytest tests/test_cli.py -k third_party` 會檢查。
+
+```bash
+uv run python -c "import hashlib,pathlib; print(hashlib.sha256(pathlib.Path('src/risu/remote/deploy_student_llama.sh').read_bytes()).hexdigest())"
+```
+
+## 增加下載項目
+
+`tests/downloads.txt` 每行是 SHA-256 與網址，下載一次後放在 pytest 的 cache，每次使用都比對雜湊。wheel 會放進容器的 `/opt/risu-test/packages`，容器裡的 `pip` 與 `uv` 只從那裡安裝；要選 Ubuntu 24.04 x86_64、CPython 3.12 能用的檔案。
+
+```text
+<64 個十六進位字元>  https://files.pythonhosted.org/packages/.../example-1.0-py3-none-any.whl
+```
+
+## 已知限制
+
+- 引擎替身是 Python 程式：`/proc/PID/exe` 是 `/opt/risu-test/engines/<名稱>`，不是啟動時用的腳本路徑。
+- 替身沒有真正引擎那樣的工作程序。
+- 測試只涵蓋 x86_64。
+- coverage 不計被 kill 的行程。
+- `interrupt()` 只在 Windows 上跑過。

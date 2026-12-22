@@ -52,9 +52,21 @@ say() { printf '%s\n' "$*" >&2; }
 fail() { printf '[ERROR] %s\n' "$*" >&2; exit 1; }
 
 case "$ACTION" in
-  deploy|switch|status|verify|restart|stop) [[ $# -le 1 ]] || fail '此動作不接受額外參數。' ;;
+  deploy|switch|status|verify|restart|stop|limits) [[ $# -le 1 ]] || fail '此動作不接受額外參數。' ;;
   *) fail '用法：[deploy|switch|status|verify|restart|stop]' ;;
 esac
+# 時間限制（秒）。limit_or <值> <預設>：只接受 1 到 999999；其他（含空字串）一律用預設值，不另外拒絕。
+limit_or() { if [[ "$1" =~ ^[1-9][0-9]{0,5}$ ]]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
+LOAD_LIMIT="$(limit_or "${RISU_LOAD_LIMIT_SECONDS:-}" 1800)"
+REPLY_LIMIT="$(limit_or "${RISU_REPLY_LIMIT_SECONDS:-}" 300)"
+ENGINE_GRACE="$(limit_or "${RISU_ENGINE_GRACE_SECONDS:-}" 60)"
+GATEWAY_GRACE="$(limit_or "${RISU_GATEWAY_GRACE_SECONDS:-}" 45)"
+# limits 只讀環境變數並印出結果：不需要 Deployment，也不寫任何檔案。
+if [[ "$ACTION" == limits ]]; then
+  printf '%s\n' "RISU_LOAD_LIMIT_SECONDS=$LOAD_LIMIT" "RISU_REPLY_LIMIT_SECONDS=$REPLY_LIMIT" \
+    "RISU_ENGINE_GRACE_SECONDS=$ENGINE_GRACE" "RISU_GATEWAY_GRACE_SECONDS=$GATEWAY_GRACE"
+  exit 0
+fi
 [[ "$EUID" -eq 0 ]] || fail '請以 root 執行。'
 [[ "$(uname -s)" == Linux ]] || fail '僅支援 Linux。'
 [[ "$(uname -m)" == x86_64 ]] || fail 'RISU v0.1.0 僅支援 x86_64。'
@@ -81,18 +93,24 @@ running_pid() {
     && grep -qa "$2" "/proc/$pid/cmdline" 2>/dev/null && printf '%s' "$pid"
 }
 
+# 開機後的整秒數。不用 bash 的 SECONDS：它跟著牆鐘走，校時會讓寬限時間與載入限制變長或變短。
+uptime_seconds() { local up rest; read -r up rest < /proc/uptime; printf '%s' "${up%%.*}"; }
+
+# stop_one <pidfile> <程式名稱> <寬限秒數>：送 SIGTERM，寬限時間過後仍在就 SIGKILL。
 stop_one() {
-  local pid i
+  local pid since
   pid="$(running_pid "$1" "$2")" || { rm -f "$1"; return 0; }
   kill "$pid" 2>/dev/null || true
-  for i in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
-  kill -0 "$pid" 2>/dev/null && kill -KILL "$pid" 2>/dev/null || true
+  since="$(uptime_seconds)"
+  # 用 running_pid 判斷是否結束：已結束但沒有人回收的行程沒有指令列，不必再等。
+  while running_pid "$1" "$2" >/dev/null && (( $(uptime_seconds) - since <= $3 )); do sleep 0.5; done
+  running_pid "$1" "$2" >/dev/null && kill -KILL "$pid" 2>/dev/null || true
   rm -f "$1"
 }
 
 stop_server() {
-  stop_one "$CADDY_PIDFILE" caddy
-  stop_one "$PIDFILE" basalt
+  stop_one "$CADDY_PIDFILE" caddy "$GATEWAY_GRACE"
+  stop_one "$PIDFILE" basalt "$ENGINE_GRACE"
 }
 
 # 直接問 loopback 上的 Basalt，不經 Gateway（Gateway 不轉送 /health）。
@@ -115,7 +133,7 @@ fi
 verify() {
   local port="$1" name="$2" body reply
   body="{\"model\":\"$name\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the word ready.\"}],\"max_tokens\":32,\"reasoning_effort\":\"none\"}"
-  reply="$(curl -fsS --max-time 300 "http://127.0.0.1:$port/v1/chat/completions" \
+  reply="$(curl -fsS --max-time "$REPLY_LIMIT" "http://127.0.0.1:$port/v1/chat/completions" \
     -H 'Content-Type: application/json' -H "Authorization: Bearer $(cat "$KEY")" -d "$body")" \
     || fail '驗證失敗：/v1/chat/completions 沒有成功回應。請看 '"$LOG"
   [[ "$reply" == *'"choices"'* ]] || fail "驗證失敗：回應不含 choices：${reply:0:300}"
@@ -226,7 +244,7 @@ export LD_LIBRARY_PATH="$CUBLAS_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 CADDY="$APP/bin/caddy-$CADDY_VERSION"
 if [[ ! -x "$CADDY" ]]; then
   archive="caddy_${CADDY_VERSION}_linux_amd64.tar.gz"
-  say "下載 Caddy $CADDY_VERSION 並比對已查核 SHA-256…"
+  say "準備 Caddy $CADDY_VERSION 並比對已查核 SHA-256…"
   fetch "https://github.com/caddyserver/caddy/releases/download/v$CADDY_VERSION/$archive" \
     "$CADDY_SHA256_AMD64" "$APP/cache/$archive"
   tar -xzf "$APP/cache/$archive" -C "$APP/cache" caddy
@@ -355,13 +373,18 @@ say "啟動 basalt serve（loopback port $PRIVATE，模型 $NAME）…"
 echo $! > "$PIDFILE"
 
 loaded=0
-for i in $(seq 1 360); do
+load_started="$(uptime_seconds)"
+reported=0
+# 只取整秒：用 <= 才能保證至少等滿限制。
+while (( $(uptime_seconds) - load_started <= LOAD_LIMIT )); do
+  # 先等再查：剛啟動的程序在 exec 完成前，/proc 裡讀不到它的指令列。
+  sleep 1
   running_pid "$PIDFILE" basalt >/dev/null || { tail -n 30 "$LOG" >&2 || true; fail 'basalt 啟動後隨即結束；上面是記錄檔的最後幾行。'; }
   if reply="$(health "$PRIVATE")" && [[ "$reply" =~ \"loaded\"[[:space:]]*:[[:space:]]*true ]]; then loaded=1; break; fi
-  (( i % 12 == 0 )) && say "仍在載入模型…（已等 $((i * 5)) 秒）"
-  sleep 5
+  waited=$(($(uptime_seconds) - load_started))
+  if (( waited - reported >= 60 )); then say "仍在載入模型…（已等 $waited 秒）"; reported=$waited; fi
 done
-(( loaded )) || fail "等了 30 分鐘模型仍未載入完成。請看 $LOG"
+(( loaded )) || fail "等了 $LOAD_LIMIT 秒模型仍未載入完成。請看 $LOG"
 
 say "啟動 Gateway（caddy，port $PORT）…"
 ( exec setsid nohup "$CADDY" run --config "$CADDYFILE" --adapter caddyfile ) >> "$CADDY_LOG" 2>&1 < /dev/null 9>&- &

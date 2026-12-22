@@ -63,15 +63,19 @@ async def _run(machine, client_key, script: str, settings: dict[str, str]) -> No
             f"chmod 700 {quoted}.tmp && mv -f {quoted}.tmp {quoted}"
         )
         await connection.run(upload, input=_frozen(script), check=True, request_pty=False, timeout=60)
-        result = await connection.run(
-            "bash -s", input="\n".join(lines) + "\n", request_pty=False,
-            encoding="utf-8", errors="replace", timeout=600,
-        )
-    if result.exit_status != 0:
-        raise RuntimeError(
-            f"v0.1.0 的部署以 {result.exit_status} 結束。\n"
-            f"stdout：\n{result.stdout}\nstderr：\n{result.stderr}"
-        )
+        # 這個 fixture 提供健康的 Deployment：第一次沒有成功時再執行一次。
+        failures = []
+        for _ in range(2):
+            result = await connection.run(
+                "bash -s", input="\n".join(lines) + "\n", request_pty=False,
+                encoding="utf-8", errors="replace", timeout=600,
+            )
+            if result.exit_status == 0:
+                return
+            failures.append(
+                f"以 {result.exit_status} 結束。\nstdout：\n{result.stdout}\nstderr：\n{result.stderr}"
+            )
+    raise RuntimeError("v0.1.0 的部署兩次都沒有成功。\n" + "\n".join(failures))
 
 
 def deploy(machine, client_key, engine: str, settings: dict[str, str] | None = None) -> None:

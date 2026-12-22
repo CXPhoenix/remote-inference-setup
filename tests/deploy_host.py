@@ -20,7 +20,7 @@ HUB_ENDPOINT = "http://127.0.0.1:8099"
 # 解開 tar 之後在容器裡執行。引擎替身是 Python 程式；直譯器複製一份並以引擎命名，
 # 行程的 exe 與 comm 才會是引擎的名稱。
 UNPACK = (
-    "tar -x -C / && mkdir -p /opt/risu-test/engines /opt/risu-test/log && "
+    "tar -x -C / && mkdir -p /opt/risu-test/engines /opt/risu-test/log /opt/risu-test/behaviour && "
     "for name in llama-server vllm basalt; do cp /usr/bin/python3.12 /opt/risu-test/engines/$name; done"
 )
 

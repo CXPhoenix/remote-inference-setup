@@ -9,7 +9,7 @@ import time
 import urllib.error
 import urllib.request
 
-from probes import in_host, loaded_model
+from probes import in_host, loaded_model, pids_named
 from risu_cli import risu, start_risu, target
 
 
@@ -95,3 +95,19 @@ def test_a_damaged_caddy_archive_is_not_installed(new_host, client_key):
     # 容器解析不到公開的網域名稱，所以沒有新的下載能取代這個壓縮檔。
     assert code == 1, out + err
     assert in_host(name, "ls", "-A", "/workspace/basalt-llm/bin") == b""
+
+
+def test_stop_does_not_wait_for_ended_processes_that_nobody_collects(new_host, client_key):
+    # PID 1 是 sleep，不回收子行程：結束的服務行程會一直留在 /proc。
+    machine = new_host(command=("sh", "-c", "/usr/sbin/sshd -D -e & exec sleep infinity"))
+    host = target(machine, client_key)
+    code, out, err = risu("deploy", *host, "--engine", "basalt", "--model-path", "/models/local.basalt")
+    assert code == 0, out + err
+    (engine,) = pids_named(machine.container, "basalt")
+    (gateway,) = pids_named(machine.container, "caddy*")
+
+    code, out, err = start_risu("stop", *host).wait(20)
+
+    assert code == 0, out + err
+    for pid in (engine, gateway):
+        assert b"Z (zombie)" in in_host(machine.container, "grep", "^State", f"/proc/{pid}/status")

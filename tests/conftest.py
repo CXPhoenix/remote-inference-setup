@@ -80,8 +80,10 @@ def unauthorized_key(tmp_path_factory) -> Path:
     return _new_key(tmp_path_factory.mktemp("keys") / "unauthorized")
 
 
-def _start_container(name: str, image: str, client_key: Path, *docker_options: str) -> None:
-    docker("run", "-d", "--name", name, "-p", "127.0.0.1::22", *docker_options, image)
+def _start_container(
+    name: str, image: str, client_key: Path, *docker_options: str, command: tuple[str, ...] = ()
+) -> None:
+    docker("run", "-d", "--name", name, "-p", "127.0.0.1::22", *docker_options, image, *command)
     public_key = Path(f"{client_key}.pub").read_bytes()
     docker("exec", "-i", name, "bash", "-c", _INSTALL_KEY, input=public_key)
 
@@ -164,15 +166,18 @@ def deploy_files(downloads) -> bytes:
 def new_host(ssh_image, client_key, deploy_files, tmp_path_factory):
     """每呼叫一次開一個部署用容器，測試結束時移除（失敗也一樣）。
 
-    容器解析不到公開的網域名稱。docker_options 是額外的 docker run 選項；
-    environment 會寫進 /etc/environment，之後的每個 SSH session 都讀得到。
+    容器解析不到公開的網域名稱。docker_options 是額外的 docker run 選項；command 取代
+    image 的啟動指令（要自己啟動 sshd）；environment 會寫進 /etc/environment，之後的每個 SSH session 都讀得到。
     """
     started: list[str] = []
 
-    def new(*docker_options: str, environment: dict[str, str] | None = None) -> SshHost:
+    def new(
+        *docker_options: str, environment: dict[str, str] | None = None, command: tuple[str, ...] = ()
+    ) -> SshHost:
         name = f"risu-test-deploy-{uuid.uuid4().hex[:8]}"
         started.append(name)
-        _start_container(name, ssh_image, client_key, "--dns", "127.0.0.1", *docker_options)
+        options = ("--dns", "127.0.0.1", *docker_options)
+        _start_container(name, ssh_image, client_key, *options, command=command)
         docker("exec", "-i", name, "sh", "-c", deploy_host.UNPACK, input=deploy_files)
         docker("exec", "-d", name, "python3", "/opt/risu-test/hub.py")
         ready = f"until curl -s -o /dev/null {deploy_host.HUB_ENDPOINT}; do sleep 0.1; done"
