@@ -1,0 +1,331 @@
+{
+  "version": 1,
+  "copied_on": "2026-09-08",
+  "runtime_trees": {
+    "split_on": "2026-09-26",
+    "claude": ".claude/skills",
+    "codex": ".agents/skills",
+    "basis": "Claude copies were forked from the Codex tree's tracked files; each tree may then be tuned to its vendor's prompting guidance. Provenance and licensing below apply to both trees; record runtime-specific adaptations with the runtime named.",
+    "metadata_split": "Claude copies drop agents/*; Codex copies drop disable-model-invocation. Shared names keep one invocation policy.",
+    "claude_tuned_for": {
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "on": "2026-09-26",
+      "report": ".tmpl.docs/research/2026-09-26-claude-skill-prompt-audit.md",
+      "retune_with": "tune-skills (Claude tree only)"
+    },
+    "codex_tuned_for": {
+      "model": "unrecorded (Codex prompt/skill optimization before GPT-6)",
+      "on": "2026-09-12",
+      "report": ".tmpl.docs/history/2026-09-12-codex-prompt-skill-optimization.md",
+      "retune_with": "tune-skills (Codex tree, references/gpt-6.md for the GPT-6 family)"
+    },
+    "claude_prompt_audit": "2026-09-26: Claude-tree edits from the prompt audit (.tmpl.docs/research/2026-09-26-claude-skill-prompt-audit.md, IDs A1-D12, D5 excluded) and its follow-up review apply to agent-browser, archify, code-review, codebase-design, diagnosing-bugs, evidence-report, grilling, i-have-adhd, improve-codebase-architecture, init-template, prototype, research, security-review, teach, to-spec, to-tickets, tw-emoji-commit, tw-emoji-pr-note, tw-emoji-release-note, wayfinder and writing-for-agents; reapply them after upstream updates. local_adaptations and adaptations entries that name no runtime describe the Codex tree."
+  },
+  "skills": {
+    "agent-browser": {
+      "source": ".claude/skills/agent-browser in template commit 501c8a2",
+      "adaptations": [
+        "Relocated to shared project skill root."
+      ],
+      "prior_mirror_record": {
+        "source": "~/.agents/skills/agent-browser",
+        "sourceType": "local",
+        "computedHash": "sha256:0e41354be885c25206e3a3dca6dc0d378aceacb6631226eaff8a6ac855f01b2e"
+      },
+      "licensing": {
+        "repository": "https://github.com/vercel-labs/agent-browser",
+        "license_verification_revision": "8c15ff9f71ae60c7e99e66afe1e2d4b9bf414fe2",
+        "license_sha256": "014bb31e83d5c2e76aea1cc6e82217346ab41362f32cb355ad0f5c10aa0aeaff",
+        "verified_on": "2026-09-13",
+        "revision_scope": "License verification reference, not a claim that the installed skill is byte-identical to that revision.",
+        "license": "Apache-2.0",
+        "license_location": ".agents/skills/agent-browser/LICENSE",
+        "source_evidence": "Compared upstream SKILL.md against the project copy; common body confirms provenance, with local/version differences retained."
+      }
+    },
+    "evidence-report": {
+      "source": ".claude/skills/evidence-report in template commit 501c8a2",
+      "adaptations": [
+        "Relocated to shared project skill root."
+      ],
+      "licensing": {
+        "status": "closed-with-source-attribution",
+        "evidence": "Maintainer-authorized session inspection verified exact generated content and the phoenix-design design-source decision. Preserve the officially MIT-licensed huashu-design source notice. Maintainer requested closure; no unrelated same-name repository is treated as the direct source. This records provenance and notice restoration, not an independent legal opinion on every generated phrase.",
+        "maintainer_statement": {
+          "recorded_on": "2026-09-13",
+          "basis": "Maintainer recollection, not a verified import record",
+          "likely_source_skill": "artifact-design",
+          "statement": "Maintainer recalls adapting evidence-report from artifact-design using other skills. Exact source distribution, revision and applicable terms are not yet identified."
+        },
+        "license": "MIT",
+        "license_location": ".agents/skills/evidence-report/LICENSE",
+        "repository": "https://github.com/alchaincyf/huashu-design",
+        "license_verification_revision": "a790f704d85f277cc93d2081b0840d00036969bb",
+        "license_sha256": "6d6a2a9caf2e6d2b76974050427053b2892d8aa4c33fd168ce63a537fcee9d96",
+        "verified_on": "2026-09-13",
+        "revision_scope": "License verification reference, not the original local installation revision."
+      }
+    },
+    "i-have-adhd": {
+      "source": ".claude/skills/i-have-adhd in template commit 501c8a2",
+      "adaptations": [
+        "Relocated to shared project skill root.",
+        "Align Codex implicit invocation with existing Claude manual-only policy."
+      ],
+      "prior_mirror_record": {
+        "source": "~/.agents/skills/i-have-adhd",
+        "sourceType": "local",
+        "computedHash": "sha256:e8be29055bd38cfcb8906be7aa208109cb2578a8551c34f20e003a19549771e7"
+      },
+      "licensing": {
+        "repository": "https://github.com/ayghri/i-have-adhd",
+        "license_verification_revision": "6f1f982d0a47c65899af3c5a7450b7098bc65325",
+        "license_sha256": "8acbb618089b738404f76ac60fca1aaa995d9a87995eddf95f0b777acd7f7d2c",
+        "verified_on": "2026-09-13",
+        "revision_scope": "License verification reference, not a claim that the installed skill is byte-identical to that revision.",
+        "license": "MIT",
+        "license_location": ".agents/skills/i-have-adhd/LICENSE",
+        "source_evidence": "Compared upstream SKILL.md against the project copy; common body confirms provenance, with local/version differences retained."
+      }
+    },
+    "tune-skills": {
+      "source": "Written for this template on 2026-09-28. Each tree has its own version: Claude uses /claude-api prompt-audit; Codex audits against references/gpt-6.md, paraphrased from OpenAI's GPT-6 Astra article (read 2026-09-28).",
+      "adaptations": [],
+      "licensing": {
+        "status": "maintainer-confirmed-project-origin",
+        "license": "MIT",
+        "license_location": "LICENSE",
+        "confirmed_on": "2026-09-28",
+        "evidence": "Authored with Claude Code in this project at the maintainer's request. Covered by the maintainer-selected root MIT license."
+      }
+    },
+    "setup-roles": {
+      "source": "Written for this template on 2026-11-18. Each tree configures only its own runtime's executor and verifier roles.",
+      "adaptations": [],
+      "licensing": {
+        "status": "maintainer-confirmed-project-origin",
+        "license": "MIT",
+        "license_location": "LICENSE",
+        "confirmed_on": "2026-11-18",
+        "evidence": "Authored with Claude Code in this project at the maintainer's request. Covered by the maintainer-selected root MIT license."
+      }
+    },
+    "init-template": {
+      "source": ".claude/skills/init-template in template commit 501c8a2",
+      "adaptations": [
+        "Relocated to shared project skill root.",
+        "Skip template-history tokens; remove .tmpl.docs and its marked README entry unless keeping template files.",
+        "Use supplied values without repeated questions; support synchronized copies and product README generation."
+      ],
+      "licensing": {
+        "status": "maintainer-confirmed-project-origin",
+        "license": "MIT",
+        "license_location": "LICENSE",
+        "confirmed_on": "2026-09-13",
+        "evidence": "Maintainer explicitly confirmed authoring this skill with Claude Code in this project conversation. Covered by the maintainer-selected root MIT license."
+      }
+    },
+    "tw-emoji-commit": {
+      "source": "~/.agents/custom_skills/tw-emoji-commit",
+      "source_sha256": {
+        "SKILL.md": "63ec14386ff7fbabc807a3e5c072a65622610b4b0ba482665ae2d53ec8034132",
+        "scripts/sanitize_commit.py": "4e8503cc9e53ccc28f358e6f4a328168dda3d93e308d138f2c95a776a707e7f0"
+      },
+      "adaptations": [
+        "Resolve the sanitizer from the loaded project skill.",
+        "Use Taiwan vocabulary.",
+        "Resolve Git bases and first-release context when relevant.",
+        "Codex tree: execute an already-authorized commit using the sanitized UTF-8 message file. Claude tree: message only; committing follows AGENTS.md hard rule 5."
+      ],
+      "licensing": {
+        "status": "maintainer-confirmed-project-origin",
+        "license": "MIT",
+        "license_location": "LICENSE",
+        "confirmed_on": "2026-09-13",
+        "evidence": "Maintainer explicitly confirmed authoring this skill with Claude Code in this project conversation. Covered by the maintainer-selected root MIT license."
+      }
+    },
+    "tw-emoji-pr-note": {
+      "source": "~/.agents/custom_skills/tw-emoji-pr-note",
+      "source_sha256": {
+        "SKILL.md": "593800e89135320e82556e42f627bf567f5c0abfcf4bfac1f66b07a2e8194871",
+        "scripts/sanitize_pr_note.py": "4e8503cc9e53ccc28f358e6f4a328168dda3d93e308d138f2c95a776a707e7f0"
+      },
+      "adaptations": [
+        "Resolve the sanitizer from the loaded project skill.",
+        "Use Taiwan vocabulary.",
+        "Resolve Git bases and first-release context when relevant."
+      ],
+      "licensing": {
+        "status": "maintainer-confirmed-project-origin",
+        "license": "MIT",
+        "license_location": "LICENSE",
+        "confirmed_on": "2026-09-13",
+        "evidence": "Maintainer explicitly confirmed authoring this skill with Claude Code in this project conversation. Covered by the maintainer-selected root MIT license."
+      }
+    },
+    "tw-emoji-release-note": {
+      "source": "~/.agents/custom_skills/tw-emoji-release-note",
+      "source_sha256": {
+        "SKILL.md": "b17a3361befb77fb4cfd5c0525b0c27bf88abd5a30d62624760998135d4028d8",
+        "scripts/sanitize_release_note.py": "4e8503cc9e53ccc28f358e6f4a328168dda3d93e308d138f2c95a776a707e7f0"
+      },
+      "adaptations": [
+        "Resolve the sanitizer from the loaded project skill.",
+        "Use Taiwan vocabulary.",
+        "Resolve Git bases and first-release context when relevant."
+      ],
+      "licensing": {
+        "status": "maintainer-confirmed-project-origin",
+        "license": "MIT",
+        "license_location": "LICENSE",
+        "confirmed_on": "2026-09-13",
+        "evidence": "Maintainer explicitly confirmed authoring this skill with Claude Code in this project conversation. Covered by the maintainer-selected root MIT license."
+      }
+    },
+    "security-review": {
+      "source": "https://github.com/anthropics/claude-code-security-review",
+      "revision": "0c6a49f1fa56a1d472575da86a94dbc1edb78eda",
+      "license": "MIT",
+      "upstream_sha256": "dd1d451f909dbb8798f4a4de010c35e7dd9152f02bb2f7988442cdd138f29e39",
+      "adaptations": [
+        "Portable host tool invocation.",
+        "Explicit base and pending/untracked scope.",
+        "Project threat model overrides unsafe blanket exclusions.",
+        "Taiwan report and local evidence output."
+      ]
+    },
+    "egm-drift-report": {
+      "source": "https://github.com/google/elephant-goldfish-model/blob/403d8881d62022490637d740657b33f01e321ea8/skills/egm-drift-report/SKILL.md",
+      "upstream_revision": "403d8881d62022490637d740657b33f01e321ea8",
+      "upstream_sha256": "c000ffe2e77a9fe74ee6915b314e1547337c95c79a19014c44fd976dc6511476",
+      "adaptations": [
+        "Both runtime trees: explicit-only local skill with shared docs/agents/drift-report.md contract; no upstream plugin runtime/persona dependency.",
+        "Sequential bounded diagnosis with bidirectional evidence, document applicability, content hashes, incomplete/stale states and exclusive in-checkout report creation.",
+        "Existing spec, traceability, ticket and delivery gates preserved; source files remain unchanged."
+      ],
+      "licensing": {
+        "license": "Apache-2.0",
+        "license_verification_revision": "403d8881d62022490637d740657b33f01e321ea8",
+        "license_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "license_locations": [
+          ".agents/skills/egm-drift-report/LICENSE",
+          ".claude/skills/egm-drift-report/LICENSE"
+        ],
+        "verified_on": "2026-11-01",
+        "notice": "No NOTICE file in the complete pinned upstream tree; modified files carry source/change attribution."
+      }
+    }
+  },
+  "local_adaptations": {
+    "setup-matt-pocock-skills": "Prefer shared AGENTS.md and preserve configured tracker conventions.",
+    "archify": "Add agents/openai.yaml for Codex discovery metadata; preserve upstream implicit invocation policy. Disable Windows artifact and preview automatic opening before process launch (2026-09-13); add regression coverage and restriction documentation. Native Windows reproduction is deferred. Update both runtime copies of the fast-uri override and lockfile to 3.1.9 (3.1.6 on 2026-09-13; 3.1.8 on 2026-10-16 for GHSA-qw65-cvwx-89v3, GHSA-58mr-gqgx-xq4g and GHSA-hrr3-gc8f-f4qj; 3.1.9 on 2026-11-01 for GHSA-w74x-v6f9-j3xg, GHSA-xhq7-xmqj-769h, GHSA-wjr9-j795-jxcr and GHSA-333x-w4r6-6crp); add test:portable and test:preview scripts for the bundled subset. Keep upstream test command and invocation policy unchanged. Canonicalize the native directory before fs.watch to address Windows short-path libuv assertion failures; assert the watcher boundary in existing preview coverage. Both runtime copies: read the output-path alias file-identity stats with { bigint: true } (2026-11-09); a Number ino loses precision above 2^53, so on Windows distinct neighbouring NTFS files or directories were rejected as output/input-alias (upstream tt-a1i/archify already compares bigint identity in renderers/shared/path-semantics.mjs).",
+    "code-review": "Capture committed and pending layers with a shared snapshot; disclose smell reference on demand. Both runtime trees keep reading docs/agents/issue-tracker.md rather than upstream 3da8c01's generic tracker doc; Claude tree waits for both harness-reviewer reports instead of upstream's foreground wording (2026-11-12).",
+    "grilling": "Bound question batches and factual delegation; carry forward approvals while retaining final confirmation.",
+    "to-spec": "Use configured tracker and traceability; replace length and seam-count preferences with coverage.",
+    "implement": "Preserve TDD gates, scope checks to configured tools and review pending work before skill-owned commits. Ticket references are read through docs/agents/issue-tracker.md; Codex tree loads tdd and code-review as project skills where Claude calls the Skill tool (2026-11-12).",
+    "tdd": "Reuse approved test plans and seams; load examples on demand. The per-seam catches/misses note from upstream 3f59913 goes into the test plan table's Test intent column (2026-11-12).",
+    "init-template": "Trigger on requested adoption, not placeholder presence alone. Both runtime trees: describe ADR adoption dates by the INIT_DATE placeholder rather than a fixed ADR count (2026-11-01).",
+    "research": "Codex tree: the read-only harness-researcher returns cited evidence, observed facts, source claims, inferences, verification date and unresolved questions without nested delegation; the main session saves the Markdown artifact using the existing language and tracker conventions (2026-11-01).",
+    "agent-browser": "Compact branch-specific discovery and permit evidence-equivalent native tools. Restore Apache-2.0 text and add a prominent modification notice without changing execution guidance.",
+    "writing-for-agents": "Codex tree: describe manual invocation as host policy rather than zero-cost metadata invisibility. Claude tree: disable-model-invocation keeps the description out of context (Claude Code skills docs, 2026-09-26).",
+    "wizard": "Both runtime trees, template.sh from upstream 4ae2317 (2026-11-12) with two library fixes: ask() writes ${e}[Enter keeps current] so shellcheck 0.11.0 reports no SC1087 error, and _existing() restores single quotes through a variable (q=\"'\") because bash 3.2 (the macOS /bin/bash) keeps the backslash in ${value//\"$sq\"/\\'}.",
+    "wayfinder": "Codex tree (2026-11-12): research tickets are resolved through the research skill, which decides whether to delegate, and the main session saves findings where docs/agents/issue-tracker.md Wayfinding operations put research evidence; drops upstream's per-ticket subagents and pushed throwaway research/<name> branches, matching the Claude tree."
+  },
+  "licensing": {
+    "verified_on": "2026-09-13",
+    "project_license": "MIT",
+    "project_copyright": "Copyright (c) 2026 CXPhoenix",
+    "notices": "THIRD_PARTY_NOTICES.md",
+    "groups": {
+      "mattpocock-skills": {
+        "repository": "https://github.com/mattpocock/skills",
+        "license_verification_revision": "3cca18b368ae95cdbdebbff572ccafa662551015",
+        "license_sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5",
+        "verified_on": "2026-09-13",
+        "revision_scope": "License verification reference, not a claim that the installed skill is byte-identical to that revision.",
+        "license": "MIT",
+        "skills": [
+          "code-review",
+          "codebase-design",
+          "diagnosing-bugs",
+          "domain-modeling",
+          "grill-me",
+          "grill-with-docs",
+          "grilling",
+          "handoff",
+          "implement",
+          "improve-codebase-architecture",
+          "prototype",
+          "research",
+          "resolving-merge-conflicts",
+          "setup-matt-pocock-skills",
+          "tdd",
+          "teach",
+          "to-questionnaire",
+          "to-spec",
+          "to-tickets",
+          "wait-what",
+          "wayfinder",
+          "wizard",
+          "writing-for-agents"
+        ],
+        "license_location": ".agents/skills/<skill>/LICENSE",
+        "upstream_syncs": [
+          {
+            "on": "2026-11-12",
+            "scope": "partial",
+            "checked_head": "4ae2317ddb22b046e26455e4f9c9b3aaaf62212d",
+            "commits": {
+              "d80fa0f4ebe0c5714af0adf8670336065233ecc6": "Rename the CONTEXT.md/CONTEXT-MAP.md domain-glossary convention to GLOSSARY.md/GLOSSARY-MAP.md (upstream v1.3.0); domain-modeling/CONTEXT-FORMAT.md becomes GLOSSARY-FORMAT.md.",
+              "ed0de59eb5de8c2730a650cc69f588ffa64c1040": "setup-matt-pocock-skills only: detect a legacy CONTEXT.md/CONTEXT-MAP.md and offer git mv (upstream v1.3.2)."
+            },
+            "runtimes": [
+              "claude",
+              "codex"
+            ],
+            "not_synced": "Every other upstream change after 3cca18b. Skills still match their 2026-09-08 copy plus the runtime tuning recorded under runtime_trees.",
+            "local_follow_up": "harness-agile migrate step glossary-rename (0.5.0) renames root CONTEXT.md/CONTEXT-MAP.md in adopted projects; docs/agents/domain.md warns against running /teach at the repo root, since teach writes its own GLOSSARY.md.",
+            "record": ".tmpl.docs/history/2026-11-12-glossary-rename.md"
+          },
+          {
+            "on": "2026-11-12",
+            "scope": "full-review",
+            "checked_head": "4ae2317ddb22b046e26455e4f9c9b3aaaf62212d",
+            "plan": ".tmpl.docs/research/2026-11-12-mattpocock-upstream-sync-plan.md",
+            "commits": {
+              "e0efb6e7435ebb420d8a25d6816ed1ebaa2d23d2": "setup-matt-pocock-skills GitHub template: list external PRs through the REST pulls endpoint (with 8e67db2).",
+              "cffab50350e3d96688f63f890f4d7ca0e6007cfe": "to-tickets sub-issues and Blocked-by omission; GitHub template sub-issue command (with 9e2abf8). Claude tree placed by hand around audit B7.",
+              "5b7cade4d68947f34dae71326a0ce89f09e22c9c": "setup-matt-pocock-skills: create missing triage labels; gh --json reads; glab -O json; triage-labels column name.",
+              "ed0de59eb5de8c2730a650cc69f588ffa64c1040": "Remainder after the legacy-glossary hunk: reachable remote, comment-then-close, PR body read, Blocking in Conventions, open-blocker count, GitLab frontier command.",
+              "59db609eb1e18aaf59b63284d0e52255aff0c63c": "GitHub template: file issues only into the user's own repo.",
+              "f3fc5632f401156837ee3872f14fe33ccf1024ea": "diagnosing-bugs: diff a forced mutation against a pristine copy before trusting the red.",
+              "868c4cf20cb7e08bc805c388ff1f305dbedd261a": "wizard template.sh fixes (with 49dd158); two local library fixes recorded under local_adaptations.wizard.",
+              "ad5400b930b297b0c0cb231ff1ffe42a7da666aa": "teach: workspace paths resolve from the run directory; vary the correct quiz answer's position.",
+              "95249b0b49782349740fd9b8c6ce32b4e59e497a": "grilling: word each question so yes accepts the recommendation; placed by hand in both trees.",
+              "8295b8e10d4cdb6cce772a56dda7b7c37075074d": "wayfinder: wayfinder labels only, real-id cross-references, resolve by type label. Claude tree omits the research-branch no-PR sentence because its step 5 has no research branch.",
+              "3da8c01116264675eeefbd6e9d59c734de9095cc": "code-review: search for every standards file and wait for both reviewer reports; the tracker-doc wording is not synced.",
+              "e48341a3d412cfeba4b9a79d3fd0331fc376ba82": "implement: explicit skill invocation for tdd and code-review (with 04320ee), in each runtime's wording.",
+              "6d6a5b9072f47ee7ba1d972d8ce0ee98b7ed4394": "implement: read a passed ticket reference through the tracker doc and state its title first.",
+              "3f599139104dfceabc7754eeb91319802f85e042": "tdd: one-line catches/misses note per proposed seam, carried into the Test intent column.",
+              "7739eaed7f8f3915437a8def198a6d0d7206dbc7": "Codex tree only: subagents start with a fresh context window; docs/agents/runtime.md Codex section extends the stage-3 isolation rule."
+            },
+            "runtimes": [
+              "claude",
+              "codex"
+            ],
+            "not_synced": {
+              "4f4e9433bbb7c4957ef33b1ea26686fb7c2a4cf4": "handoff (with 0f5e033): the local skill writes to .proj.handoffs/ with expiry frontmatter, not the OS temp directory.",
+              "daa01d8aa68ad5c61b68970ec2018d0ce9567be6": "Upstream removed resolving-merge-conflicts; this template keeps its 3cca18b copy (docs/guide.md, THIRD_PARTY_NOTICES.md and skills-lock.json still list it).",
+              "7739eaed7f8f3915437a8def198a6d0d7206dbc7": "Claude tree: Agent tool subagents already start fresh, and the prompt audit removed most of the delegation these sentences guard.",
+              "new-skills": "pr, retro, implement-spec, chief-of-staff, software-factory, claude-handoff and changes to ask-matt/triage are not part of this template."
+            },
+            "unchanged_records": "skills-lock.json remains the 2026-09-08 installer snapshot; the upstream LICENSE did not change between 3cca18b and 4ae2317.",
+            "record": ".tmpl.docs/history/2026-11-12-upstream-sync.md"
+          }
+        ]
+      }
+    }
+  }
+}
