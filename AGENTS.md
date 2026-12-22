@@ -26,13 +26,64 @@ plans, research and change history there. Keep adopted project rules in `docs/`.
 
 **RISU - Remote Inference Setup** — 透過網路（預設 SSH）在遠端機器上開啟與設定 inference service 的 Python 工具，提供 CLI、TUI 與 GUI。
 
-<!-- PLACEHOLDER — the user has not written this yet. -->
+Confirmed by the user on 2026-12-22 through `/grill-with-docs`. Domain terms are defined in
+[GLOSSARY.md](GLOSSARY.md); use them as written.
 
-_What this project is for, who it serves, and what it must do._
+**What it is for.** An Operator runs RISU on their own computer. RISU reaches one Remote Host over a
+Transport (SSH by default) and creates and operates one Deployment there: an Inference Engine serving
+one model, behind a Gateway, with a Key Roster. It automates the flow that the reference site
+<https://llm-classroom-lab.cxphoenix.chatgpt.site/> leaves to a person pasting scripts into a server
+shell. A Remote Host is any server the Operator can reach; a rented GPUtw machine is one
+specialization, not the definition.
 
-**Gate (product work):** while this section is a placeholder, the only permitted work is the walking skeleton
-(below) and the conversation that defines it. Before writing a spec, opening a ticket, or writing
-implementation code, ask the user to run `/grill-with-docs` and fill this section in.
+**Who it serves.** First, a teacher preparing one shared model API for a class, with one API Key per
+Key Holder. A person deploying for themselves is the same flow with a roster of one. Managing many
+Remote Hosts in one batch is out of scope.
+
+**What it must do.**
+
+- Four groups of operations: Preflight; deploy and switch model; status, Verify, restart and stop;
+  Key Roster management (show one key, rotate, add holders).
+- Remote Hosts: Linux x86_64 and ARM64 with an NVIDIA GPU. Inference Engines: llama.cpp and vLLM.
+  Gateway: Caddy.
+- Operator computers: Windows (first priority), macOS and Linux.
+- The CLI is the product and the only interface guaranteed complete; every feature lands there first.
+  The TUI comes second and the GUI last; both are conveniences that wrap the common path
+  (Preflight, deploy, status, handing out keys) and send the Operator to the CLI for the rest.
+- Messages in Taiwan Traditional Chinese by default, switchable to English and Japanese. Command and
+  option names stay English.
+- Every operation that changes a Remote Host is safe to run again: existing model files and the Key
+  Roster are kept, and a rerun after a failure continues rather than starting over.
+- Distributed under MIT on PyPI, runnable with `uv tool install` or `uvx`.
+
+**Constraints.**
+
+- Agentless: RISU leaves no resident program on the Remote Host, and the Remote Host's own files are
+  the truth about its Deployment ([ADR-0006](docs/adr/0006-agentless-remote-execution.md)).
+- The scripts run on the Remote Host ship inside the RISU package at a pinned version
+  ([ADR-0007](docs/adr/0007-bundled-remote-scripts.md)).
+- SSH is implemented with a Python library, not the system `ssh` executable, and sits behind a
+  replaceable Transport.
+- Secrets do not settle on the Operator's computer: SSH passwords are never stored, a Hugging Face
+  token is passed for one run only, and API Keys stay on the Remote Host unless the Operator
+  explicitly exports them.
+- One Deployment per Remote Host. A Profile holds only non-secret content, and the Remote Host wins
+  when the two disagree.
+- RISU needs a root Bash on the Remote Host.
+
+**Not RISU's job.** Installing NVIDIA drivers or CUDA (Preflight checks and reports them). DNS, TLS
+certificates and cloud port forwarding: RISU's responsibility ends at the Gateway on the Remote Host.
+It accepts a public URL from the Operator and verifies against it, and offers an SSH tunnel for
+verifying without a public entry.
+
+**Deferred.** Listed with reasons and revisit conditions in
+[.proj.specs/OPEN-QUESTIONS.md](.proj.specs/OPEN-QUESTIONS.md).
+
+**Walking skeleton.** `risu preflight <host>`: read-only, crossing five seams (CLI, core, Transport,
+remote script, result parsing), verified with the real CLI against a local SSH container.
+
+**Gate (product work):** the Charter above is filled in. Until the walking skeleton merges to `main`,
+the only permitted product work is that skeleton; after it, every ticket has a spec behind it.
 
 ## Delivery model
 
