@@ -24,7 +24,7 @@ plans, research and change history there. Keep adopted project rules in `docs/`.
 
 ## Project Charter
 
-**remote-inference-setup** — 透過網路（預設 SSH）在遠端機器上開啟與設定 inference service 的 Python 工具，提供 CLI、TUI 與 GUI。
+**RISU - Remote Inference Setup** — 透過網路（預設 SSH）在遠端機器上開啟與設定 inference service 的 Python 工具，提供 CLI、TUI 與 GUI。
 
 <!-- PLACEHOLDER — the user has not written this yet. -->
 

@@ -9,7 +9,7 @@
   },
   "initialized_on": "2026-12-22",
   "answers": {
-    "name": "remote-inference-setup",
+    "name": "RISU - Remote Inference Setup",
     "one_liner": "透過網路（預設 SSH）在遠端機器上開啟與設定 inference service 的 Python 工具，提供 CLI、TUI 與 GUI。",
     "date": "2026-12-22"
   },
@@ -665,7 +665,7 @@
     ".codex/agents/harness-reviewer.toml": "sha256:28d8a11919a9334ea6e145c185f2dc7e7ff01ae474f6f3d7164be719035a1bf5",
     ".codex/config.toml": "sha256:3215afae6ff95d2c23d96c930155dd42196b24cbd366cf582306e768b1ee974e",
     ".mcp.json": "sha256:7ecee8c150b230b3609a890f01d3e020fba34bab978ec06cd9c68a3954f24b82",
-    "AGENTS.md": "sha256:2d4c0df477557e05a0f78a37e322b64ddcdc027e53efd73fa63290014e3d8869",
+    "AGENTS.md": "sha256:0532fe66257a5dc005039269647758cd89e78a10711a3bf2be14f985890030c4",
     "CLAUDE.md": "sha256:0d0480762c0346438e1c23576c7aa53bb7446e57f888faf6be38b1caa08f1015",
     "LICENSE": "sha256:c78dc1360729f89b00ab55d961e5a5917121bf297dfa3f2a785cd28d8c846bb8",
     "THIRD_PARTY_NOTICES.md": "sha256:5b167b2449e9c74dcfe1b549b1a7d0a273d924f7e9af956c0e4f412bc3ee793a",

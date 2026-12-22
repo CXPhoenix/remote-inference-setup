@@ -1,4 +1,12 @@
-# remote-inference-setup
+# RISU - Remote Inference Setup
+
+![RISU：松鼠用筆電操作，尾巴化為發光的網路線，接上遠端的伺服器機櫃。](docs/assets/banner.jpg)
+
+[![License: MIT](https://img.shields.io/github/license/CXPhoenix/remote-inference-setup)](LICENSE)
+[![Status: planning](https://img.shields.io/badge/status-planning-orange)](AGENTS.md#project-charter)
+[![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![uv](https://img.shields.io/badge/managed_with-uv-DE5FE9?logo=uv&logoColor=white)](https://docs.astral.sh/uv/)
+[![harness-agile 0.6.0](https://img.shields.io/badge/harness--agile-0.6.0-476c63)](https://github.com/CXPhoenix/harness-agile)
 
 透過網路（預設 SSH）在遠端機器上開啟與設定 inference service 的 Python 工具，提供 CLI、TUI 與 GUI。
 
