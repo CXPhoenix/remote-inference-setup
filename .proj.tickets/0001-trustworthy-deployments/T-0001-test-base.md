@@ -195,7 +195,7 @@ confirmed vulnerability. Decided by the master under the user's advance acceptan
 | A state that cannot be read counted as "ended" (F1) | Fixed. It is an error in `stop`, `status`, `verify` and the start of services: exit status not 0, the record stays, the message says that the service may still run. Reading needs no temporary file |
 | Waiting depended on a clock (F4, F5) | Fixed by counting rounds; no clock is read |
 | Same process confirmed again before a signal; a newer record is kept (F6) | Fixed |
-| Recognising a process in every state (F2) | T-0007 guarantees it |
+| Which process a record belongs to (F2) | Deciding that is T-0007's task |
 | Child processes, and checks after ending by force (F3) | Left to T-0008 and T-0015 |
 | Statements wider than what is guaranteed (SPEC-1, SPEC-2, F7, F8, STD-1, SPEC-9) | Corrected in this file and in the security report |
 | Test of row 11, time windows, `PYTHONSAFEPATH`, download cache, stand-in paths, texts (SPEC-3, SPEC-5 to SPEC-8, STD-3 to STD-5, F9) | Fixed |
@@ -262,7 +262,7 @@ Before this ticket the same command showed `cli.py` and `deploy.py` at 0%.
 | Project coverage command (row 1) | `test_coverage.py` | `cli.py` 88%, `deploy.py` 76% | AC-54 | Killed processes write no data |
 | Shipped package files (row 2) | `test_cli.py`, third-party record | no number: not Python | AC-55 | Whether a change to a script is right |
 | CLI, `preflight`, first deployment to stop (row 3) | `test_deployment.py`, 3 engines | as above | AC-53 (first deploy and stop) | Behaviour of real engines (AC-56) |
-| CLI, Basalt: local model, `verify`, `tunnel`, damaged archive, uncollected and slowly ending processes, unusable process records (rows 4, 9, 10, 11, 12) | `test_basalt.py` | as above | none new | The download of Caddy itself; private glibc and cuBLAS paths (out of scope in the spec); a `stop` while a `restart` replaces the process (T-0024); recognising a process in every state (T-0007); what follows ending by force (T-0008, T-0015); a state that cannot be read, checked once by hand because it needs a privileged container |
+| CLI, Basalt: local model, `verify`, `tunnel`, damaged archive, uncollected and slowly ending processes, unusable process records (rows 4, 9, 10, 11, 12) | `test_basalt.py` | as above | none new | The download of Caddy itself; private glibc and cuBLAS paths (out of scope in the spec); a `stop` while a `restart` replaces the process (T-0024); deciding which process a record belongs to (T-0007); what follows ending by force (T-0008, T-0015); a state that cannot be read, checked once by hand because it needs a privileged container |
 | Frozen v0.1.0 scripts (row 5) | `test_v010.py`, 3 engines | no number: Bash and its Python | v0.1.0 fixtures | The `settings` of the fixture have no test yet; a local model, name and context were tried once by hand, `HF_REVISION` and `HF_TOKEN` were not |
 | Remote script, `limits` (row 6) | `test_limits.py`, both scripts | no number | AC-21, AC-30, reply check: default values only | Whether the full default times are obeyed; only shortened ones are |
 | CLI with shortened limits (rows 7, 8) | `test_shortened_limits.py` | as above | limits are inputs | Load limit of vLLM: same function as llama.cpp, a further container would repeat it; an engine that accepts connections but never answers (T-0014, T-0015); the total time of a streaming answer that has started: checked once by hand, a test needs one more stand-in behaviour |
@@ -285,12 +285,12 @@ Released by the master for `29b434ecdef637c78ca2fe4db2d0f706c68016aa`; the tree 
 uv run pytest --cov=risu --cov-report=term-missing
 ```
 
-Exit status 0. Output, complete:
+Exit status 0. Output, complete except that `<repo>` replaces the local path:
 
 ```text
 ============================= test session starts =============================
 platform win32 -- Python 3.14.11, pytest-9.2.0, pluggy-1.7.0
-rootdir: D:\D_Docs\remote-inference\.worktrees\T-0001
+rootdir: <repo>
 configfile: pyproject.toml
 testpaths: tests
 plugins: cov-7.1.0, xdist-3.9.0
@@ -340,7 +340,7 @@ user's advance acceptance of 2026-12-22:
 | llama.cpp and vLLM script: definition of the limits | Fixed: needs no temporary file, and an error in it is not hidden |
 | Tests of the grace periods | Fixed: the observer is ready before `stop` starts; the test of Basalt's engine proves the forced end |
 | Test of `status` in the main path | Fixed: it recognises an explicit state |
-| Wording about what T-0007 guarantees | Corrected above |
+| Wording about T-0007 | Corrected above |
 | Load limit when health answers slowly | Left to T-0014 and T-0015 |
 | Review of these changes | The committee looks at the new commit again; no further round of stages 6 and 7 |
 
@@ -348,12 +348,64 @@ Added plan row, approved with these decisions:
 
 | # | Seam | Test intent | Scope | Acceptance criterion | Boundary conditions |
 |---|---|---|---|---|---|
-| 12 | CLI, container; the record of the engine's process is replaced | An unusable record counts as no record, and the process it happens to name is left alone | Basalt, one test | none new (guards the first finding) | Two lines, `0` and an empty file: `status` and `stop` exit 0, `status` shows the engine stopped, the record is gone, the other process gets no signal |
+| 12 | CLI, container; the record of the engine's process is replaced | An unusable record counts as no record, and the process it happens to name is left alone | Basalt, one test | none new (guards the first finding) | Two lines, `0`, an empty file, a number followed by a NUL byte and text, a FIFO: `status` and `stop` exit 0, `status` shows the engine stopped, the record is gone, the other process gets no signal |
 
 One-off checks, repeated on the committed version: those of the second review, a state that fails while being read,
 and these two:
 
 | Check | Image | Result |
 |---|---|---|
-| Unusable records: two lines, a second empty line, `0`, a leading zero, text, empty | `ubuntu:18.04`, `ubuntu:20.04`, `risu-test-sshd` | exit status 0, record removed, no signal; a valid record without a final newline is used |
+| Unusable records: two lines, `0`, a leading zero, text, empty, a number followed by a NUL byte and text, a FIFO | `ubuntu:18.04`, `ubuntu:20.04`, `risu-test-sshd` | exit status 0, record removed, no signal; a valid record without a final newline is used |
 | llama.cpp and vLLM script with a full `/tmp`: `limits`, `status`, `stop` | `python:3.9-slim-buster`, digest `sha256:320a7a4250aba4249f458872adecf92eea88dc6abd2d76dc5c0f01cac9b53990`, Bash 5.0.3 | exit status 0 for all three |
+
+### 2026-12-23 — gate on a7d58dc, not the final one
+
+Released by the master for `a7d58dc143aefe28c91e5aea1e3cb8528d71fa9d`; clean tree that contained `main` at
+`e0a6bc9d44edc44741f765470eb1233df91a6ccd`. `uv run pytest --cov=risu --cov-report=term-missing`, run once, one test
+after the other: exit status 0. Output, complete except that `<repo>` replaces the local path:
+
+```text
+============================= test session starts =============================
+platform win32 -- Python 3.14.11, pytest-9.2.0, pluggy-1.7.0
+rootdir: <repo>
+configfile: pyproject.toml
+testpaths: tests
+plugins: cov-7.1.0, xdist-3.9.0
+collected 73 items
+
+tests\test_basalt.py .....                                               [  6%]
+tests\test_cli.py ...............                                        [ 27%]
+tests\test_core.py ..                                                    [ 30%]
+tests\test_coverage.py .                                                 [ 31%]
+tests\test_deployment.py ...                                             [ 35%]
+tests\test_limits.py ...................                                 [ 61%]
+tests\test_parse.py .........                                            [ 73%]
+tests\test_remote_script.py ...                                          [ 78%]
+tests\test_shortened_limits.py .....                                     [ 84%]
+tests\test_transport.py .......                                          [ 94%]
+tests\test_v010.py ....                                                  [100%]
+
+=============================== tests coverage ================================
+______________ coverage: platform win32, python 3.14.11-final-0 _______________
+
+Name                    Stmts   Miss  Cover   Missing
+-----------------------------------------------------
+src\risu\__init__.py        0      0   100%
+src\risu\cli.py           162     20    88%   49-50, 160, 175, 210, 224-229, 278, 284, 290, 296, 303-306, 311
+src\risu\deploy.py         83     20    76%   41, 69, 71, 77, 84, 91, 93, 98, 100, 102, 127, 152, 178-190
+src\risu\preflight.py      38      1    97%   80
+src\risu\transport.py      82      4    95%   113, 155-156, 178
+-----------------------------------------------------
+TOTAL                     365     45    88%
+======================= 73 passed in 395.35s (0:06:35) ========================
+```
+
+NOT READY: while it ran, the committee's second look asked for one more change. Decided by the master under the
+user's advance acceptance of 2026-12-22:
+
+| Finding | Decision |
+|---|---|
+| Which content of Basalt's process record is valid | Fixed: a regular, non-empty file whose whole content is one positive number, read as v0.1.0 read it. Two more cases in the test of row 12 |
+| Local path in the recorded output; wording about T-0007 and in the security report | Corrected |
+| The test of the forced end would also pass if the script sent SIGCONT instead of SIGKILL | Known limit, not changed: not a realistic mistake |
+| Review of this change | The committee looks at this small difference only |
