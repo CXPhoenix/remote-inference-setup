@@ -200,6 +200,7 @@ Document language and bilingual sync rules: [docs/agents/language.md](docs/agent
     reports/*.html                standalone evidence reports
   _reports/*.html                 project-level reports
 .proj.handoffs/                   session handoffs; local only, gitignored
+.proj.sessions/                   master/sub session state and review files; local only, gitignored
 .proj.tickets/
   NNNN-<epic-slug>/
     T-NNNN-<slug>.md              status lives in frontmatter, not in the path
@@ -227,6 +228,7 @@ containers and fail, not skip, without it). Coverage: `uv run pytest --cov=risu
 - **[docs/agents/workflow.md](docs/agents/workflow.md)** — the nine stages in full: entry conditions, gates, the walking-skeleton exemption, epic close-out, branching and landing.
 - **[docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)** — where specs and tickets live, ticket frontmatter, the six status views, how blocking is derived.
 - **[docs/agents/orchestration.md](docs/agents/orchestration.md)** — the three tiers, role files per runtime, `/setup-roles`, and the verification hand-off.
+- **[docs/agents/session-coordination.md](docs/agents/session-coordination.md)** — Claude Code desktop only: one master session and one sub session per ticket; who approves, how sub sessions report, the global review and the review committee, merging and changing the master. A session started as a master or a sub session reads it first.
 - **[docs/agents/codegraph.md](docs/agents/codegraph.md)** — CodeGraph registration, install, indexing and privacy.
 - **[docs/agents/review.md](docs/agents/review.md)** — the four adversarial-review axes, P0/P1/P2 grading, and the two-stage security review.
 - **[docs/agents/language.md](docs/agents/language.md)** — which documents are English, which are Traditional Chinese, and how the bilingual spec stays in sync.
