@@ -36,6 +36,10 @@ _Avoid_: Proxy, reverse proxy, ingress
 The list of labelled API Keys a Deployment accepts, one per Key Holder. Every valid key has the same rights; a label only identifies who holds it.
 _Avoid_: User list, accounts, class list
 
+**Export** (匯出):
+The Operator's explicit request to see an API Key on their own computer. It is the only way a key leaves the Remote Host; no other operation shows one.
+_Avoid_: Print, reveal, output
+
 ### What the Operator does
 
 **Preflight** (前置檢查):

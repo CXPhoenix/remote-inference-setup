@@ -17,6 +17,48 @@ behind that call, and the condition that should bring it back. Terms follow
 - **Revisit when:** deploy, Verify and Key Roster management work end to end against a plain SSH
   host. It becomes its own epic.
 
+## Finishing a long operation after the connection drops
+
+- **Question:** How does a deployment, model switch or prepare finish on the Remote Host by itself when
+  the Operator's connection drops, and how does the Operator follow, cancel or resume it?
+- **Why deferred:** It needs rules for progress, cancelling and concurrent runs, and touches the
+  Transport and every remote script. Decided by the user on 2026-12-22: until then, an interrupted
+  deploy or switch returns the Remote Host to its earlier state, keeping downloaded files and the Key
+  Roster, and the Operator runs the command again.
+- **Known deviation:** [ADR-0006](../docs/adr/0006-agentless-remote-execution.md) requires long
+  operations to survive a dropped connection on their own. RISU does not meet that yet.
+- **Revisit when:** the epic that makes deployment results trustworthy has shipped. It becomes its own
+  epic.
+
+## Automated tests for the prepare scripts and the older-glibc path
+
+- **Question:** How are the three `prepare` scripts, and the path that supplies a newer glibc on Ubuntu
+  22.04, tested automatically?
+- **Why deferred:** They need large downloads or substitutes and a second test image. The user left
+  them out of the epic on trustworthy deployment results on 2026-12-22.
+- **Known deviation:** [ADR-0007](../docs/adr/0007-bundled-remote-scripts.md) says the remote scripts
+  are tested like the Python around them. These parts are not.
+- **Revisit when:** the epic on trusted hosts and downloads changes these scripts.
+
+## Linux ARM64 Remote Hosts (GB10)
+
+- **Question:** What does it take to support Linux ARM64 with an NVIDIA GPU, GB10 machines first, next
+  to x86_64?
+- **Why open:** v0.1.0 was limited to x86_64 on the user's order and its bundled downloads are pinned
+  for x86_64 only. The user put GB10 in scope on 2026-12-22 and decided that it is the third
+  epic, after the two that repair v0.1.0.
+- **Revisit when:** the epic on trusted hosts and downloads has shipped.
+
+## Two linked GB10 machines serving one model
+
+- **Question:** Can one Deployment span two GB10 machines joined by a link cable, and which Inference
+  Engines can do it?
+- **Why open:** The user will have three GB10 machines and one link cable, and wants to try the
+  two-machine form (2026-12-22). It does not fit the current model: a Deployment exists on one Remote
+  Host, and RISU reaches one Remote Host at a time. The user decided on 2026-12-22 that it is the
+  fourth epic, after a single GB10 machine.
+- **Revisit when:** a single GB10 machine works end to end.
+
 ## Local execution without SSH
 
 - **Question:** Should RISU deploy onto the computer it runs on, through a second Transport?
@@ -29,10 +71,12 @@ behind that call, and the condition that should bring it back. Terms follow
 
 ## macOS and MLX as a Remote Host
 
-- **Question:** Should a Mac running MLX be a supported Remote Host?
-- **Why deferred:** It needs its own Inference Engine, key handling and paths; the reference site
-  treats it as a separate script.
-- **Revisit when:** the Linux and NVIDIA path is complete and an Operator asks for it.
+- **Question:** Should a Mac with Apple silicon be a supported Remote Host, and with which Inference
+  Engine (llama.cpp with Metal, MLX or another)?
+- **Why deferred:** It needs its own Inference Engine, key handling, paths and privileges; the
+  reference site treats it as a separate script. On 2026-12-22 the user considered adding it and chose
+  GB10 first, with no Mac support for now. A Mac as the Operator's computer is unaffected.
+- **Revisit when:** GB10 support has shipped and an Operator asks for it.
 
 ## Other Gateways (Nginx, Traefik, Pingora)
 

@@ -26,8 +26,8 @@ plans, research and change history there. Keep adopted project rules in `docs/`.
 
 **RISU - Remote Inference Setup** — 透過網路（預設 SSH）在遠端機器上開啟與設定 inference service 的 Python 工具，提供 CLI、TUI 與 GUI。
 
-Confirmed by the user on 2026-12-22 through `/grill-with-docs`. Domain terms are defined in
-[GLOSSARY.md](GLOSSARY.md); use them as written.
+Confirmed by the user on 2026-12-22 through `/grill-with-docs` and amended the same day. Domain
+terms are defined in [GLOSSARY.md](GLOSSARY.md); use them as written.
 
 **What it is for.** An Operator runs RISU on their own computer. RISU reaches one Remote Host over a
 Transport (SSH by default) and creates and operates one Deployment there: an Inference Engine serving
@@ -42,10 +42,12 @@ Remote Hosts in one batch is out of scope.
 
 **What it must do.**
 
-- Four groups of operations: Preflight; deploy and switch model; status, Verify, restart and stop;
-  Key Roster management (show one key, rotate, add holders).
-- Remote Hosts: Linux x86_64 and ARM64 with an NVIDIA GPU. Inference Engines: llama.cpp and vLLM.
-  Gateway: Caddy.
+- Five groups of operations: Preflight; prepare (install an Inference Engine on a Remote Host that
+  lacks one); deploy and switch model; status, Verify, restart and stop; Key Roster management (show
+  one key, rotate, add holders).
+- Remote Hosts: Linux x86_64 with an NVIDIA GPU, and Linux ARM64 with an NVIDIA GPU (GB10 machines
+  first). Only x86_64 works so far. Inference Engines: llama.cpp, vLLM and Basalt; which of them a
+  GB10 machine gets is still open. Gateway: Caddy.
 - Operator computers: Windows (first priority), macOS and Linux.
 - The CLI is the product and the only interface guaranteed complete; every feature lands there first.
   The TUI comes second and the GUI last; both are conveniences that wrap the common path
@@ -71,7 +73,8 @@ Remote Hosts in one batch is out of scope.
   when the two disagree.
 - RISU needs a root Bash on the Remote Host.
 
-**Not RISU's job.** Installing NVIDIA drivers or CUDA (Preflight checks and reports them). DNS, TLS
+**Not RISU's job.** Installing NVIDIA drivers or a system-wide CUDA (Preflight checks and reports them);
+RISU may place CUDA runtime libraries in its own directory for an Inference Engine to use. DNS, TLS
 certificates and cloud port forwarding: RISU's responsibility ends at the Gateway on the Remote Host.
 It accepts a public URL from the Operator and verifies against it, and offers an SSH tunnel for
 verifying without a public entry.

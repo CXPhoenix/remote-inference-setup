@@ -79,9 +79,9 @@ risu deploy <host> --engine basalt --repo jesdga/Qwen4-35B-A3B-Basalt --file Qwe
 - 受限或私人模型：先在自己的終端機設定環境變數 `HF_TOKEN` 再執行 `risu deploy`，它只在這一次傳到遠端。
 - 下載大模型時請保持連線；中斷後重新執行相同的 `risu deploy` 會接續。
 - Gateway 監聽遠端主機的 18081 連接埠（所有介面），沒有正確的 API Key 一律回 401。走 `risu tunnel` 時流量經 SSH 加密；若改用供應商的連接埠轉送直接連線，請確認它是 HTTPS。
-- RISU 下載到遠端主機的東西都釘住版本並比對 SHA-256：Caddy 2.11.9、llama.cpp b12864、Basalt v0.10.0、CUDA 執行期函式庫、Ubuntu 24.04 的 glibc 與 libstdc++、patchelf。唯一的例外是主機沒有 `uv` 時，Basalt 的部署會執行 uv 的官方安裝程式。
+- RISU 下載到遠端主機的這些檔案都釘住版本並比對 SHA-256：Caddy 2.11.9、預先編譯的 llama.cpp b12864、Basalt v0.10.0、CUDA 執行期函式庫、Ubuntu 24.04 的 glibc 與 libstdc++、patchelf。其他下載沒有由 RISU 比對：uv 的官方安裝程式（Basalt 與 vLLM，主機沒有 `uv` 時）、Python 套件（vLLM 與它的相依套件、下載模型用的 `huggingface_hub`、Basalt 的相依套件），以及 `--from-source` 用到的 llama.cpp 原始碼、CMake 與系統套件。
 - 用完記得在 GPUtw 控制台停止執行個體，否則會持續計費。
-- RISU 一律驗證 host key，沒有略過的選項。
+- RISU 會驗證遠端主機的 host key，沒有提供略過的選項。請不要在 `~/.ssh/config` 停用 host key 驗證。經 `ProxyJump` 連線時，跳板主機的 host key 是否驗證由你的 ssh 設定決定。
 
 ## 開發
 
