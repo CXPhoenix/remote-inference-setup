@@ -262,7 +262,7 @@ Before this ticket the same command showed `cli.py` and `deploy.py` at 0%.
 | Project coverage command (row 1) | `test_coverage.py` | `cli.py` 88%, `deploy.py` 76% | AC-54 | Killed processes write no data |
 | Shipped package files (row 2) | `test_cli.py`, third-party record | no number: not Python | AC-55 | Whether a change to a script is right |
 | CLI, `preflight`, first deployment to stop (row 3) | `test_deployment.py`, 3 engines | as above | AC-53 (first deploy and stop) | Behaviour of real engines (AC-56) |
-| CLI, Basalt: local model, `verify`, `tunnel`, damaged archive, uncollected and slowly ending processes (rows 4, 9, 10, 11) | `test_basalt.py` | as above | none new | The download of Caddy itself; private glibc and cuBLAS paths (out of scope in the spec); a `stop` while a `restart` replaces the process (T-0024); recognising a process in every state (T-0007); what follows ending by force (T-0008, T-0015); a state that cannot be read, checked once by hand because it needs a privileged container |
+| CLI, Basalt: local model, `verify`, `tunnel`, damaged archive, uncollected and slowly ending processes, unusable process records (rows 4, 9, 10, 11, 12) | `test_basalt.py` | as above | none new | The download of Caddy itself; private glibc and cuBLAS paths (out of scope in the spec); a `stop` while a `restart` replaces the process (T-0024); recognising a process in every state (T-0007); what follows ending by force (T-0008, T-0015); a state that cannot be read, checked once by hand because it needs a privileged container |
 | Frozen v0.1.0 scripts (row 5) | `test_v010.py`, 3 engines | no number: Bash and its Python | v0.1.0 fixtures | The `settings` of the fixture have no test yet; a local model, name and context were tried once by hand, `HF_REVISION` and `HF_TOKEN` were not |
 | Remote script, `limits` (row 6) | `test_limits.py`, both scripts | no number | AC-21, AC-30, reply check: default values only | Whether the full default times are obeyed; only shortened ones are |
 | CLI with shortened limits (rows 7, 8) | `test_shortened_limits.py` | as above | limits are inputs | Load limit of vLLM: same function as llama.cpp, a further container would repeat it; an engine that accepts connections but never answers (T-0014, T-0015); the total time of a streaming answer that has started: checked once by hand, a test needs one more stand-in behaviour |
@@ -343,3 +343,17 @@ user's advance acceptance of 2026-12-22:
 | Wording about what T-0007 guarantees | Corrected above |
 | Load limit when health answers slowly | Left to T-0014 and T-0015 |
 | Review of these changes | The committee looks at the new commit again; no further round of stages 6 and 7 |
+
+Added plan row, approved with these decisions:
+
+| # | Seam | Test intent | Scope | Acceptance criterion | Boundary conditions |
+|---|---|---|---|---|---|
+| 12 | CLI, container; the record of the engine's process is replaced | An unusable record counts as no record, and the process it happens to name is left alone | Basalt, one test | none new (guards the first finding) | Two lines, `0` and an empty file: `status` and `stop` exit 0, `status` shows the engine stopped, the record is gone, the other process gets no signal |
+
+One-off checks, repeated on the committed version: those of the second review, a state that fails while being read,
+and these two:
+
+| Check | Image | Result |
+|---|---|---|
+| Unusable records: two lines, a second empty line, `0`, a leading zero, text, empty | `ubuntu:18.04`, `ubuntu:20.04`, `risu-test-sshd` | exit status 0, record removed, no signal; a valid record without a final newline is used |
+| llama.cpp and vLLM script with a full `/tmp`: `limits`, `status`, `stop` | `python:3.9-slim-buster`, digest `sha256:320a7a4250aba4249f458872adecf92eea88dc6abd2d76dc5c0f01cac9b53990`, Bash 5.0.3 | exit status 0 for all three |
