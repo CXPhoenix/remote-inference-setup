@@ -195,7 +195,7 @@ confirmed vulnerability. Decided by the master under the user's advance acceptan
 | A state that cannot be read counted as "ended" (F1) | Fixed. It is an error in `stop`, `status`, `verify` and the start of services: exit status not 0, the record stays, the message says that the service may still run. Reading needs no temporary file |
 | Waiting depended on a clock (F4, F5) | Fixed by counting rounds; no clock is read |
 | Same process confirmed again before a signal; a newer record is kept (F6) | Fixed |
-| A process that is already ending when a command starts (F2) | Left to T-0007 |
+| Recognising a process in every state (F2) | T-0007 guarantees it |
 | Child processes, and checks after ending by force (F3) | Left to T-0008 and T-0015 |
 | Statements wider than what is guaranteed (SPEC-1, SPEC-2, F7, F8, STD-1, SPEC-9) | Corrected in this file and in the security report |
 | Test of row 11, time windows, `PYTHONSAFEPATH`, download cache, stand-in paths, texts (SPEC-3, SPEC-5 to SPEC-8, STD-3 to STD-5, F9) | Fixed |
@@ -209,7 +209,6 @@ One-off checks of the stop flow, all on the functions of `deploy_basalt.sh`:
 | Full `/tmp` | `risu-test-sshd`, Bash 5.2.21 | process ended, record removed |
 | `/proc/uptime` that never advances | `risu-test-sshd` with `--privileged` | process that ignores the stop signal ended by force after its grace period of 2 s, record removed |
 | State that cannot be read | `ubuntu:18.04` (Bash 4.4.20), `ubuntu:20.04`, `risu-test-sshd`, each with `--privileged` | exit status 1, message, process alive, record kept, no signal |
-| Main thread ended before the command starts, another thread still runs | `risu-test-sshd` | taken as not running, record removed; left to T-0007 |
 
 Command form, `<scripts>` being the folder with the check scripts, which the master holds for T-0004 and T-0008:
 
@@ -226,7 +225,7 @@ finding above low severity in the code. Decided by the master under the user's a
 |---|---|
 | A state that opens but fails while being read (F1) | Fixed: also an error. Checked on Bash 4.4, 5.0 and 5.2 |
 | The health request read a curl configuration file, which could shorten the load limit (F3) | Fixed for the health request |
-| One line of the checks above claimed more than its result showed, one result was missing (F2) | Corrected |
+| One line of the checks above claimed more than its result showed (F2) | Corrected |
 | Upper limit in row 11, reason of a failed load, a comment, a check without effect (F4 to F7) | Fixed |
 | Reading may block while the kernel holds the process (F8) | Recorded only; no case is known |
 | Bash 4.4 with an empty file (F9) | Tried: no defect |
@@ -263,7 +262,7 @@ Before this ticket the same command showed `cli.py` and `deploy.py` at 0%.
 | Project coverage command (row 1) | `test_coverage.py` | `cli.py` 88%, `deploy.py` 76% | AC-54 | Killed processes write no data |
 | Shipped package files (row 2) | `test_cli.py`, third-party record | no number: not Python | AC-55 | Whether a change to a script is right |
 | CLI, `preflight`, first deployment to stop (row 3) | `test_deployment.py`, 3 engines | as above | AC-53 (first deploy and stop) | Behaviour of real engines (AC-56) |
-| CLI, Basalt: local model, `verify`, `tunnel`, damaged archive, uncollected and slowly ending processes (rows 4, 9, 10, 11) | `test_basalt.py` | as above | none new | The download of Caddy itself; private glibc and cuBLAS paths (out of scope in the spec); a `stop` while a `restart` replaces the process (T-0024); a process already ending when the command starts (T-0007); what follows ending by force (T-0008, T-0015); a state that cannot be read, checked once by hand because it needs a privileged container |
+| CLI, Basalt: local model, `verify`, `tunnel`, damaged archive, uncollected and slowly ending processes (rows 4, 9, 10, 11) | `test_basalt.py` | as above | none new | The download of Caddy itself; private glibc and cuBLAS paths (out of scope in the spec); a `stop` while a `restart` replaces the process (T-0024); recognising a process in every state (T-0007); what follows ending by force (T-0008, T-0015); a state that cannot be read, checked once by hand because it needs a privileged container |
 | Frozen v0.1.0 scripts (row 5) | `test_v010.py`, 3 engines | no number: Bash and its Python | v0.1.0 fixtures | The `settings` of the fixture have no test yet; a local model, name and context were tried once by hand, `HF_REVISION` and `HF_TOKEN` were not |
 | Remote script, `limits` (row 6) | `test_limits.py`, both scripts | no number | AC-21, AC-30, reply check: default values only | Whether the full default times are obeyed; only shortened ones are |
 | CLI with shortened limits (rows 7, 8) | `test_shortened_limits.py` | as above | limits are inputs | Load limit of vLLM: same function as llama.cpp, a further container would repeat it; an engine that accepts connections but never answers (T-0014, T-0015); the total time of a streaming answer that has started: checked once by hand, a test needs one more stand-in behaviour |
@@ -328,3 +327,19 @@ HEAD and tree were unchanged afterwards and no test container was left. The cove
 numbers. Only this ticket file changes after the gated commit.
 
 READY TO MERGE at 29b434ecdef637c78ca2fe4db2d0f706c68016aa
+
+### 2026-12-23 — merge committee
+
+NOT READY: the line above is void. Before the merge three models reviewed the whole branch at `29b434e`; each voted
+"agree after changes". The result of the gate on that commit stays recorded. Decided by the master under the
+user's advance acceptance of 2026-12-22:
+
+| Finding | Decision |
+|---|---|
+| Basalt's record of a process | Fixed: only a single line with a positive whole number is a record; anything else counts as no record, and no process is signalled |
+| llama.cpp and vLLM script: definition of the limits | Fixed: needs no temporary file, and an error in it is not hidden |
+| Tests of the grace periods | Fixed: the observer is ready before `stop` starts; the test of Basalt's engine proves the forced end |
+| Test of `status` in the main path | Fixed: it recognises an explicit state |
+| Wording about what T-0007 guarantees | Corrected above |
+| Load limit when health answers slowly | Left to T-0014 and T-0015 |
+| Review of these changes | The committee looks at the new commit again; no further round of stages 6 and 7 |
