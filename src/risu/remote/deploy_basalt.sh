@@ -7,6 +7,7 @@
 #   MODEL_NAME（API 的模型名稱） CTX_SIZE（max-context）
 #   PUBLIC_PORT（Gateway，預設 18081） PRIVATE_PORT（Basalt，只綁 loopback，預設 18080）
 #   BASALT_HOME（已安裝的 Basalt 資料夾；留白則尋找，找不到就下載釘住版本的官方 release）
+#   RISU_*_SECONDS（時間限制，見下方）；診斷用的 limits 動作只印出這些秒數
 # Gateway 是 Caddy：它完整比對 Bearer Key、限制方法與路徑，再轉給只綁 loopback 的 Basalt。
 # v0.1.0 只支援 x86_64。
 # 成功的 deploy／switch，stdout 的最後一行就是 API Key。
@@ -93,19 +94,35 @@ running_pid() {
     && grep -qa "$2" "/proc/$pid/cmdline" 2>/dev/null && printf '%s' "$pid"
 }
 
-# 開機後的整秒數。不用 bash 的 SECONDS：它跟著牆鐘走，校時會讓寬限時間與載入限制變長或變短。
-uptime_seconds() { local up rest; read -r up rest < /proc/uptime; printf '%s' "${up%%.*}"; }
+# 開機後的整秒數；讀不到時回傳 1。
+uptime_seconds() { local up rest; read -r up rest < /proc/uptime && [[ "$up" =~ ^[0-9]+\.[0-9]+$ ]] || return 1; printf '%s' "${up%%.*}"; }
+
+# process_start <pid>：印出程序的啟動時間；程序已經結束時回傳 1。
+# 已經結束是指 /proc 裡沒有它，或狀態是 Z、X、x 且只剩一條執行緒；Z 但還有其他執行緒時尚未結束。
+process_start() {
+  local stat fields
+  stat="$(cat "/proc/$1/stat" 2>/dev/null)" && [[ -n "$stat" ]] || return 1
+  # 程式名稱可能含空白與括號，所以從最後一個 ") " 之後開始數：第 3 欄是 fields[0]。
+  read -r -a fields <<< "${stat##*\) }"
+  [[ "${fields[0]}" == [ZXx] ]] && (( fields[17] <= 1 )) && return 1
+  printf '%s' "${fields[19]}"
+}
+
+# same_process <pid> <啟動時間>：PID 與啟動時間都相同，才是同一個程序。
+same_process() { local start; start="$(process_start "$1")" && [[ "$start" == "$2" ]]; }
 
 # stop_one <pidfile> <程式名稱> <寬限秒數>：送 SIGTERM，寬限時間過後仍在就 SIGKILL。
 stop_one() {
-  local pid since
+  local pid start since now
   pid="$(running_pid "$1" "$2")" || { rm -f "$1"; return 0; }
+  start="$(process_start "$pid")" || { rm -f "$1"; return 0; }
+  # 送出 SIGTERM 之前起算；讀不到開機秒數時不等待。
+  since="$(uptime_seconds)" || since=0
   kill "$pid" 2>/dev/null || true
-  since="$(uptime_seconds)"
-  # 用 running_pid 判斷是否結束：已結束但沒有人回收的行程沒有指令列，不必再等。
-  while running_pid "$1" "$2" >/dev/null && (( $(uptime_seconds) - since <= $3 )); do sleep 0.5; done
-  running_pid "$1" "$2" >/dev/null && kill -KILL "$pid" 2>/dev/null || true
-  rm -f "$1"
+  while same_process "$pid" "$start" && now="$(uptime_seconds)" && (( now - since <= $3 )); do sleep 0.5; done
+  if same_process "$pid" "$start"; then kill -KILL "$pid" 2>/dev/null || true; fi
+  # 只刪仍然記著這個 PID 的 pidfile。
+  if [[ "$(cat "$1" 2>/dev/null)" == "$pid" ]]; then rm -f "$1"; fi
 }
 
 stop_server() {
@@ -113,8 +130,8 @@ stop_server() {
   stop_one "$PIDFILE" basalt "$ENGINE_GRACE"
 }
 
-# 直接問 loopback 上的 Basalt，不經 Gateway（Gateway 不轉送 /health）。
-health() { curl -fsS --max-time 5 -H "Authorization: Bearer $(cat "$KEY")" "http://127.0.0.1:$1/health" 2>/dev/null; }
+# 直接問 loopback 上的 Basalt，不經 Gateway（Gateway 不轉送 /health）。/health 不需要 Key。
+health() { curl -fsS --max-time 5 "http://127.0.0.1:$1/health" 2>/dev/null; }
 
 if [[ "$ACTION" == status ]]; then
   if pid="$(running_pid "$PIDFILE" basalt)"; then say "basalt: running PID $pid"; else say 'basalt: stopped'; fi
@@ -188,6 +205,7 @@ say "Basalt：$HOME_DIR"
 # fetch <網址> <sha256> <存放路徑>：已存在且雜湊相符就不重抓；雜湊不符一律拒絕。
 fetch() {
   if ! printf '%s  %s\n' "$2" "$3" | sha256sum -c --status 2>/dev/null; then
+    if [[ -e "$3" ]]; then say "快取檔的 SHA-256 不符，重新下載：$3"; fi
     curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o "$3.part" "$1"
     printf '%s  %s\n' "$2" "$3.part" | sha256sum -c --status || { rm -f "$3.part"; fail "SHA-256 不符：$1"; }
     mv -f "$3.part" "$3"
@@ -373,15 +391,15 @@ say "啟動 basalt serve（loopback port $PRIVATE，模型 $NAME）…"
 echo $! > "$PIDFILE"
 
 loaded=0
-load_started="$(uptime_seconds)"
+load_started="$(uptime_seconds)" || fail '讀不到 /proc/uptime。'
 reported=0
 # 只取整秒：用 <= 才能保證至少等滿限制。
-while (( $(uptime_seconds) - load_started <= LOAD_LIMIT )); do
-  # 先等再查：剛啟動的程序在 exec 完成前，/proc 裡讀不到它的指令列。
+while now="$(uptime_seconds)" && (( now - load_started <= LOAD_LIMIT )); do
+  # 每次檢查前先等 1 秒。
   sleep 1
   running_pid "$PIDFILE" basalt >/dev/null || { tail -n 30 "$LOG" >&2 || true; fail 'basalt 啟動後隨即結束；上面是記錄檔的最後幾行。'; }
   if reply="$(health "$PRIVATE")" && [[ "$reply" =~ \"loaded\"[[:space:]]*:[[:space:]]*true ]]; then loaded=1; break; fi
-  waited=$(($(uptime_seconds) - load_started))
+  waited=$((now - load_started))
   if (( waited - reported >= 60 )); then say "仍在載入模型…（已等 $waited 秒）"; reported=$waited; fi
 done
 (( loaded )) || fail "等了 $LOAD_LIMIT 秒模型仍未載入完成。請看 $LOG"
@@ -390,10 +408,11 @@ say "啟動 Gateway（caddy，port $PORT）…"
 ( exec setsid nohup "$CADDY" run --config "$CADDYFILE" --adapter caddyfile ) >> "$CADDY_LOG" 2>&1 < /dev/null 9>&- &
 echo $! > "$CADDY_PIDFILE"
 for i in $(seq 1 40); do
+  # 每次檢查前先等 0.5 秒。
+  sleep 0.5
   code="$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/v1/models" 2>/dev/null || true)"
   [[ "$code" == 401 ]] && break
   running_pid "$CADDY_PIDFILE" caddy >/dev/null || { tail -n 20 "$CADDY_LOG" >&2 || true; fail 'caddy 啟動後隨即結束；上面是記錄檔的最後幾行。'; }
-  sleep 0.5
 done
 [[ "$code" == 401 ]] || fail "Gateway 沒有就緒（未帶 Key 的請求得到 $code，應為 401）。請看 $CADDY_LOG"
 verify "$PORT" "$NAME"

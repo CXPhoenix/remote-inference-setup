@@ -20,11 +20,15 @@ build-backend = "hatchling.build"
 packages = ["src/risu"]
 
 [dependency-groups]
-dev = ["pytest", "pytest-cov"]
+dev = [
+    "pytest",
+    "pytest-cov",
+    "pytest-xdist>=3.9.0",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
 [tool.coverage.run]
-# 測試用子行程執行 risu；這讓子行程裡跑過的程式碼也算進 coverage。
+# 測試用子程序執行 risu；這讓子程序裡跑過的程式碼也算進 coverage。
 patch = ["subprocess"]

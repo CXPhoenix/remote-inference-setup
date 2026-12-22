@@ -3,7 +3,7 @@
 import pytest
 
 from probes import ENGINE_PORT, GATEWAY_PORT, gateway_status, in_host, listening_ports, loaded_model
-from risu_cli import risu, target
+from risu_cli import risu, ssh_options
 from stand_ins import models
 
 
@@ -19,7 +19,7 @@ def test_first_deployment_serves_the_newer_revision_until_stopped(
     new_host, client_key, engine, process, repo, file, weights
 ):
     machine = new_host()
-    name, host = machine.container, target(machine, client_key)
+    name, host = machine.container, ssh_options(machine, client_key)
     source = ["--repo", repo] + (["--file", file] if file else [])
 
     code, out, err = risu("deploy", *host, "--engine", engine, *source)

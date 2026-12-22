@@ -38,6 +38,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         parts = unquote(urlsplit(self.path).path).strip("/").split("/")
+        if ".." in parts:
+            return self.send(404, b"{}")
         if parts[:2] == ["api", "models"] and len(parts) >= 4:
             repo, rest = "/".join(parts[2:4]), parts[4:]
             commit = commit_of(rest[1] if len(rest) > 1 else "main")

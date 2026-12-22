@@ -4,11 +4,11 @@ import hashlib
 import subprocess
 from importlib.resources import files
 
-from risu_cli import risu, target
+from risu_cli import risu, ssh_options
 
 
 def test_preflight_passes_on_a_host_that_meets_every_condition(host_b, client_key):
-    code, out, _ = risu("preflight", *target(host_b, client_key))
+    code, out, _ = risu("preflight", *ssh_options(host_b, client_key))
 
     assert code == 0
     checks = [line for line in out.splitlines() if line.startswith("[")]
@@ -17,7 +17,7 @@ def test_preflight_passes_on_a_host_that_meets_every_condition(host_b, client_ke
 
 
 def test_preflight_names_the_failed_checks_and_exits_1(host_a, client_key):
-    code, out, _ = risu("preflight", *target(host_a, client_key))
+    code, out, _ = risu("preflight", *ssh_options(host_a, client_key))
 
     assert code == 1
     failed = [line.split("（")[0] for line in out.splitlines() if line.startswith("[未通過]")]
@@ -34,7 +34,7 @@ def test_preflight_leaves_no_file_on_the_remote_host(host_a, client_key):
         return {line for line in diff.splitlines() if line[2:].startswith(watched)}
 
     before = changed()
-    risu("preflight", *target(host_a, client_key))
+    risu("preflight", *ssh_options(host_a, client_key))
 
     assert changed() == before
 
@@ -59,7 +59,7 @@ def test_missing_host_argument_exits_2():
 
 
 def test_status_before_any_deployment_reports_it_and_exits_1(host_a, client_key):
-    code, out, err = risu("status", *target(host_a, client_key))
+    code, out, err = risu("status", *ssh_options(host_a, client_key))
 
     assert code == 1
     assert "尚未完成首次部署" in out + err
@@ -67,7 +67,7 @@ def test_status_before_any_deployment_reports_it_and_exits_1(host_a, client_key)
 
 def test_deploy_passes_the_model_path_to_the_remote_script(fresh_host_b, client_key):
     code, out, err = risu(
-        "deploy", *target(fresh_host_b, client_key), "--model-path", "/models/missing.gguf"
+        "deploy", *ssh_options(fresh_host_b, client_key), "--model-path", "/models/missing.gguf"
     )
 
     # 假的 llama-server 沒有任何參數說明，部署腳本在檢查它時停下：
@@ -88,7 +88,7 @@ def test_deploy_rejects_both_model_sources_before_connecting(client_key):
 
 
 def test_key_before_any_deployment_exits_1(host_a, client_key):
-    code, out, err = risu("key", *target(host_a, client_key))
+    code, out, err = risu("key", *ssh_options(host_a, client_key))
 
     assert code == 1
     assert out == ""
@@ -96,7 +96,7 @@ def test_key_before_any_deployment_exits_1(host_a, client_key):
 
 
 def test_preflight_for_basalt_checks_its_own_requirements(host_b, client_key):
-    code, out, _ = risu("preflight", *target(host_b, client_key), "--engine", "basalt")
+    code, out, _ = risu("preflight", *ssh_options(host_b, client_key), "--engine", "basalt")
 
     assert code == 0
     checked = [line.split("（")[0] for line in out.splitlines() if line.startswith("[")]
@@ -129,7 +129,7 @@ def test_vllm_does_not_accept_a_file_name():
 
 def test_vllm_deploy_reaches_the_script_which_reports_vllm_missing(fresh_host_b, client_key):
     code, out, err = risu(
-        "deploy", *target(fresh_host_b, client_key), "--engine", "vllm", "--model-path", "/models"
+        "deploy", *ssh_options(fresh_host_b, client_key), "--engine", "vllm", "--model-path", "/models"
     )
 
     assert code == 1
@@ -143,14 +143,25 @@ _AS_OBTAINED = {
 }
 
 
-def test_every_third_party_script_is_recorded_as_obtained_and_as_shipped():
-    remote = files("risu").joinpath("remote")
-    record = remote.joinpath("SOURCES.md").read_text("utf-8")
-    rows = [
+def _record_rows() -> list[list[str]]:
+    """SOURCES.md 的表格列：檔名、來源與其他欄位。"""
+    record = files("risu").joinpath("remote", "SOURCES.md").read_text("utf-8")
+    return [
         [cell.strip().strip("`") for cell in line.split("|")[1:-1]]
         for line in record.splitlines()
         if line.startswith("| `")
     ]
+
+
+def test_the_record_lists_exactly_the_shipped_remote_scripts():
+    shipped = {path.name for path in files("risu").joinpath("remote").iterdir() if path.name.endswith(".sh")}
+
+    assert {name for name, *_ in _record_rows()} == shipped
+
+
+def test_every_third_party_script_is_recorded_as_obtained_and_as_shipped():
+    remote = files("risu").joinpath("remote")
+    rows = _record_rows()
     # 來源是網址的那幾列就是第三方腳本。
     third_party = {name: hashes for name, source, _, *hashes in rows if "://" in source}
 

@@ -1,4 +1,4 @@
-"""以子行程執行安裝後的 risu 指令。"""
+"""以子程序執行安裝後的 risu 指令。"""
 
 import ctypes
 import os
@@ -14,7 +14,7 @@ from pathlib import Path
 _RISU = shutil.which("risu", path=sysconfig.get_path("scripts"))
 TIME_LIMIT_SECONDS = 120
 
-# Windows 沒有 SIGINT 可送：由另一個行程接上目標的 console 送出 Ctrl+C，測試自己的 console 不受影響。
+# Windows 沒有 SIGINT 可送：由另一個程序接上目標的 console 送出 Ctrl+C，測試自己的 console 不受影響。
 _SEND_CTRL_C = """
 import ctypes, sys, time
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -27,7 +27,7 @@ time.sleep(0.5)
 """
 
 
-def target(host, client_key) -> list[str]:
+def ssh_options(host, client_key) -> list[str]:
     return [
         "root@127.0.0.1",
         "--port",
@@ -47,7 +47,7 @@ def _environment(extra: dict[str, str] | None) -> dict[str, str]:
 
 
 class Risu:
-    """一個執行中的 risu。輸出寫到暫存檔，留下來的子行程不會讓讀取端卡住。"""
+    """一個執行中的 risu。輸出寫到暫存檔，留下來的子程序不會讓讀取端卡住。"""
 
     def __init__(self, args: tuple[str, ...], env: dict[str, str] | None) -> None:
         assert _RISU, "找不到安裝好的 risu 指令，請先執行 uv sync"
@@ -56,7 +56,7 @@ class Risu:
         self._err = Path(self._folder.name, "stderr")
         options = {}
         if sys.platform == "win32":
-            # 「忽略 Ctrl+C」會被子行程繼承，先在這裡關掉；子行程用自己的隱藏 console。
+            # 「忽略 Ctrl+C」會被子程序繼承，先在這裡關掉；子程序用自己的隱藏 console。
             ctypes.WinDLL("kernel32").SetConsoleCtrlHandler(None, False)
             options["creationflags"] = subprocess.CREATE_NO_WINDOW
         else:
@@ -100,7 +100,7 @@ class Risu:
         return code, *self.output()
 
     def kill(self) -> None:
-        """結束整個行程樹。"""
+        """結束整個程序樹。"""
         if self.process.poll() is not None:
             return
         if sys.platform == "win32":

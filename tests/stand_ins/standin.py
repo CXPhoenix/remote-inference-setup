@@ -1,7 +1,10 @@
 """三個引擎替身共用的部分：事件紀錄、API Key 檢查與 OpenAI 相容的回應。"""
 
+import ctypes
 import json
+import os
 import signal
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -18,13 +21,13 @@ def behaviour(name):
         return None
 
 
-def record(engine, event):
-    """事件紀錄只記事件名稱與時間，不記 Key。
+def record(engine, event, **details):
+    """事件紀錄只記事件名稱、時間與 details 裡的真假值，不記 Key。
 
-    時間用 monotonic clock：Docker 虛擬機器的牆鐘會被校時往回調，量間隔會不準。
+    時間是容器的 monotonic clock，和 probes.clock() 同一個時鐘。
     """
     with open(f"{LOG}/{engine}.jsonl", "a") as log:
-        log.write(json.dumps({"event": event, "time": time.monotonic()}) + "\n")
+        log.write(json.dumps({"event": event, "time": time.monotonic(), **details}) + "\n")
 
 
 def option(args, name):
@@ -49,6 +52,8 @@ def serve(engine, host, port, alias, keys, needs_key, pages):
             return self.headers.get("Authorization", "") in ["Bearer " + key for key in keys]
 
         def do_GET(self):
+            if self.path == "/health":
+                record(engine, "health", authorization="Authorization" in self.headers)
             if needs_key(self.path) and not self.authorized():
                 self.reply(401, {"error": "unauthorized"})
             elif self.path in pages:
@@ -62,11 +67,12 @@ def serve(engine, host, port, alias, keys, needs_key, pages):
                 return self.reply(401, {"error": "unauthorized"})
             if self.path != "/v1/chat/completions":
                 return self.reply(404, {})
-            record(engine, "chat")
-            delay = behaviour("reply-delay")
+            stream = bool(json.loads(body).get("stream"))
+            record(engine, "chat", stream=stream)
+            delay = behaviour("reply-delay") or (stream and behaviour("stream-delay"))
             if delay:
                 time.sleep(float(delay))
-            if json.loads(body).get("stream"):
+            if stream:
                 chunk = {"model": alias, "choices": [{"delta": {"content": "OK"}}]}
                 events = f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n"
                 return self.send(200, events.encode(), "text/event-stream")
@@ -76,9 +82,27 @@ def serve(engine, host, port, alias, keys, needs_key, pages):
         def log_message(self, *args):
             pass
 
-    # 永遠不開始監聽；SIGTERM 仍照預設結束行程。
+    # 永遠不開始監聽；SIGTERM 仍照預設結束程序。
     while behaviour("never-listen") is not None:
         signal.pause()
     server = ThreadingHTTPServer((host, port), Handler)
     record(engine, "listening")
-    server.serve_forever()
+    linger = behaviour("linger")
+    if linger is None:
+        server.serve_forever()
+    else:
+        _serve_and_linger(server, float(linger))
+
+
+def _serve_and_linger(server, seconds):
+    """收到 SIGTERM 時主執行緒先結束，另一個執行緒繼續監聽 seconds 秒，程序才結束。"""
+    threading.Thread(target=server.serve_forever).start()
+
+    def end_main_thread(signum, frame):
+        threading.Timer(seconds, os._exit, args=(0,)).start()
+        # x86_64 的 syscall 60（exit）只結束呼叫它的執行緒，不是整個程序。
+        ctypes.CDLL(None).syscall(60, 0)
+
+    signal.signal(signal.SIGTERM, end_main_thread)
+    while True:
+        signal.pause()

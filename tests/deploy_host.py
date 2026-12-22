@@ -18,7 +18,7 @@ _PACKAGES = "/opt/risu-test/packages"
 HUB_ENDPOINT = "http://127.0.0.1:8099"
 
 # 解開 tar 之後在容器裡執行。引擎替身是 Python 程式；直譯器複製一份並以引擎命名，
-# 行程的 exe 與 comm 才會是引擎的名稱。
+# 程序的 exe 與 comm 才會是引擎的名稱。
 UNPACK = (
     "tar -x -C / && mkdir -p /opt/risu-test/engines /opt/risu-test/log /opt/risu-test/behaviour && "
     "for name in llama-server vllm basalt; do cp /usr/bin/python3.12 /opt/risu-test/engines/$name; done"
@@ -42,7 +42,13 @@ def _fetch(folder: Path, sha256: str, url: str) -> bytes:
                 shutil.copyfileobj(response, out)
             if _sha256(part.read_bytes()) != sha256:
                 raise RuntimeError(f"下載內容的 SHA-256 不符：{url}")
-            part.replace(path)
+            try:
+                part.replace(path)
+            except PermissionError:
+                # 多個 worker 同時下載同一個檔案時，Windows 不讓人替換別人正開著的檔案；
+                # 已經有人放好就用那一份，雜湊在下面照樣比對。
+                if not path.exists():
+                    raise
         finally:
             part.unlink(missing_ok=True)
     data = path.read_bytes()
@@ -69,6 +75,12 @@ def build_files(downloads: dict[str, bytes], nvidia_smi: bytes) -> bytes:
             entry = tarfile.TarInfo(path.lstrip("/"))
             entry.size, entry.mode = len(data), mode
             tar.addfile(entry, io.BytesIO(data))
+
+        # 這些資料夾由部署腳本建立時是 700，先建好同樣權限的，不讓 tar 用預設權限補出來。
+        for path in ("workspace/student-llm/cache", "workspace/basalt-llm", "workspace/basalt-llm/cache"):
+            entry = tarfile.TarInfo(path)
+            entry.type, entry.mode = tarfile.DIRTYPE, 0o700
+            tar.addfile(entry)
 
         for name, data in downloads.items():
             if name.startswith("caddy_"):

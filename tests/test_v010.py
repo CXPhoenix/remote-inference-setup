@@ -5,7 +5,7 @@ import hashlib
 import pytest
 
 from probes import ENGINE_PORT, GATEWAY_PORT, gateway_status, in_host, listening_ports, loaded_model
-from risu_cli import risu, target
+from risu_cli import risu, ssh_options
 from stand_ins import models
 from v010 import FOLDER
 
@@ -15,6 +15,11 @@ _FROZEN = {
     "deploy_basalt.sh": "1ad72f877052774f5015bffaa7b8528dfd9cbdfe4c57397fca9afadac241a3c4",
     "env_prelude.sh": "17c2761e8a2a0a7979f2bd3e5e47e14e373339572bef79ac4a78cd6c7c60a1d5",
 }
+
+
+def test_the_frozen_v010_files_are_unchanged():
+    for name, digest in _FROZEN.items():
+        assert hashlib.sha256((FOLDER / name).read_bytes()).hexdigest() == digest, name
 
 
 @pytest.mark.parametrize(
@@ -37,8 +42,6 @@ _FROZEN = {
 def test_a_v010_deployment_serves_the_older_revision_and_gives_its_key(
     new_host, client_key, v010_deployment, engine, script, app, repo, file, weights
 ):
-    for name, digest in _FROZEN.items():
-        assert hashlib.sha256((FOLDER / name).read_bytes()).hexdigest() == digest, name
     machine = new_host()
     container = machine.container
 
@@ -56,5 +59,5 @@ def test_a_v010_deployment_serves_the_older_revision_and_gives_its_key(
     assert in_host(container, "cat", loaded) == models.REPOS[repo][models.OLDER][weights or file]
     assert in_host(container, "cat", "/opt/risu-test/hub/main").decode().strip() == models.NEWER
 
-    code, out, err = risu("key", *target(machine, client_key))
+    code, out, err = risu("key", *ssh_options(machine, client_key))
     assert (code, out.strip()) == (0, key), err

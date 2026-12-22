@@ -1,5 +1,9 @@
 #!/opt/risu-test/engines/basalt
-"""basalt 的替身（行為依 Basalt v0.10.0：/health 公開，/props 與 /v1 要 API Key）。"""
+"""basalt 的替身（行為依 Basalt v0.10.0：/health 公開，/props 與 /v1 要 API Key）。
+
+/health 不需要 Key 的依據：Basalt v0.10.0 serve/handler.py 的 do_GET，第 497 行的
+`path in ("/health", "/api/health")` 分支沒有呼叫 _authorized()。
+"""
 
 import json
 import os

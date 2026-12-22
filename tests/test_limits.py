@@ -1,11 +1,13 @@
-"""部署腳本的時間限制：以環境變數傳入，`limits` 動作印出實際採用的值。CLI 不提供這個動作。"""
+"""部署腳本的時間限制：以環境變數傳入，`limits` 動作印出依環境變數與預設值算出的值。CLI 不提供這個動作。"""
 
 import subprocess
 from importlib.resources import files
 
 import pytest
 
-# 規格的預設值（秒）。
+from risu_cli import risu
+
+# 規格的預設值（秒）；vLLM worker 的 20 秒不在規格內，沿用現值，T-0008 會改。
 _DEFAULTS = {
     "deploy_student_llama.sh": {
         "RISU_LOAD_LIMIT_SECONDS": "900",
@@ -65,3 +67,9 @@ def test_limits_uses_the_default_for_an_unusable_value(host_a, script, value):
     given = {name: value for name in _DEFAULTS[script]}
 
     assert _limits(host_a.container, script, given) == _DEFAULTS[script]
+
+
+def test_the_cli_does_not_offer_limits():
+    code, _, err = risu("limits", "root@127.0.0.1")
+
+    assert code == 2 and "invalid choice: 'limits'" in err, err

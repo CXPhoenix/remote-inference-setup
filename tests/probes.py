@@ -6,26 +6,32 @@ import subprocess
 ENGINE_PORT, GATEWAY_PORT = 18080, 18081
 
 
-def in_host(container: str, *command: str) -> bytes:
+def in_host(container: str, *command: str, input: bytes | None = None) -> bytes:
+    options = [] if input is None else ["-i"]
     return subprocess.run(
-        ["docker", "exec", container, *command], capture_output=True, check=True, timeout=60
+        ["docker", "exec", *options, container, *command],
+        input=input, capture_output=True, check=True, timeout=60,
     ).stdout
+
+
+def _curl(container: str, key: str | None, *arguments: str) -> bytes:
+    """容器裡的 curl。Key 由 stdin 傳入（-H @-），不出現在任何程序的參數裡。"""
+    if key is None:
+        return in_host(container, "curl", *arguments)
+    return in_host(container, "curl", "-H", "@-", *arguments, input=f"Authorization: Bearer {key}\n".encode())
 
 
 def gateway_status(container: str, path: str, key: str | None = None) -> str:
     """經 Gateway 送一個 GET，回傳 HTTP status。"""
-    auth = ["-H", f"Authorization: Bearer {key}"] if key else []
     url = f"http://127.0.0.1:{GATEWAY_PORT}{path}"
-    return in_host(
-        container, "curl", "-s", "--max-time", "20", "-o", "/dev/null", "-w", "%{http_code}", *auth, url
+    return _curl(
+        container, key, "-s", "--max-time", "20", "-o", "/dev/null", "-w", "%{http_code}", url
     ).decode()
 
 
 def get_json(container: str, port: int, path: str, key: str) -> dict:
     url = f"http://127.0.0.1:{port}{path}"
-    return json.loads(
-        in_host(container, "curl", "-sS", "--max-time", "20", "-H", f"Authorization: Bearer {key}", url)
-    )
+    return json.loads(_curl(container, key, "-sS", "--max-time", "20", url))
 
 
 def loaded_model(container: str, engine: str, key: str) -> tuple[str, str]:
@@ -73,17 +79,17 @@ def point_main(container: str, commit: str) -> None:
 
 
 def pids_named(container: str, name: str) -> list[int]:
-    """行程名稱（comm）符合 name（可用 shell 萬用字元）的 PID。"""
+    """程序名稱（comm）符合 name（可用 shell 萬用字元）的 PID。"""
     script = 'for p in /proc/[0-9]*; do case $(cat $p/comm 2>/dev/null) in $1) echo ${p#/proc/};; esac; done'
     return [int(pid) for pid in in_host(container, "sh", "-c", script, "sh", name).split()]
 
 
 def send_signal(container: str, pid: int, name: str) -> None:
-    """送訊號；行程已經不在也算成功。"""
+    """送訊號；程序已經不在也算成功。"""
     in_host(container, "sh", "-c", 'kill -"$1" "$2" 2>/dev/null || true', "sh", name, str(pid))
 
 
-# 等到行程結束，或（term）SIGTERM 在它身上等待處理；印出當時的 monotonic clock。
+# 等到程序結束，或（term）SIGTERM 在它身上等待處理；印出當時的 monotonic clock。
 _WAIT_PROCESS = """
 import sys, time
 pid, event = sys.argv[1:]
@@ -103,10 +109,10 @@ print(time.monotonic())
 
 
 def wait_for_sigterm(container: str, pid: int) -> float:
-    """暫停中的行程收到 SIGTERM（或已經結束）時的時間。"""
+    """暫停中的程序收到 SIGTERM（或已經結束）時的時間。"""
     return float(in_host(container, "python3", "-c", _WAIT_PROCESS, str(pid), "term"))
 
 
 def wait_until_gone(container: str, pid: int) -> float:
-    """行程結束（或只剩未回收的紀錄）時的時間。"""
+    """程序結束（或只剩未回收的紀錄）時的時間。"""
     return float(in_host(container, "python3", "-c", _WAIT_PROCESS, str(pid), "gone"))

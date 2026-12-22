@@ -1,4 +1,4 @@
-"""專案的 coverage 指令：risu 子行程裡執行過的程式碼也要算進去。"""
+"""專案的 coverage 指令：risu 子程序裡執行過的程式碼也要算進去。"""
 
 import json
 import os
@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 _ROOT = Path(__file__).parents[1]
-# 不需要容器的 CLI 測試：它們只透過子行程執行 risu。
+# 不需要容器的 CLI 測試：它們只透過子程序執行 risu。
 _CLI_TESTS = (
     "tests/test_cli.py::test_missing_host_argument_exits_2",
     "tests/test_cli.py::test_switch_without_a_model_is_rejected_before_connecting",
@@ -32,6 +32,8 @@ def test_coverage_counts_lines_run_in_risu_child_processes(tmp_path):
     output = run.stdout.decode("utf-8", "replace")
     assert run.returncode == 0, output
     assert report.is_file(), f"沒有收集到任何 coverage 資料：{output[-600:]}"
+    # 巢狀執行的資料在自己的檔案，不在外層的資料裡。
+    assert (tmp_path / ".coverage").is_file()
     files = json.loads(report.read_text("utf-8"))["files"]
     functions = {Path(name).name: data["functions"] for name, data in files.items()}
     # 只匯入模組不會執行函式內的行。

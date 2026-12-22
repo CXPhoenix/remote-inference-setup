@@ -1,5 +1,5 @@
 #!/opt/risu-test/engines/llama-server
-"""llama-server 的替身（行為依 llama.cpp b12864：/health 公開，其他路徑要 API Key）。"""
+"""llama-server 的替身（行為依 llama.cpp b12864：/health 與 /v1/health 公開，其他路徑要 API Key）。"""
 
 import os
 import sys

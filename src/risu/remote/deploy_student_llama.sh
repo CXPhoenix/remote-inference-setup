@@ -53,7 +53,7 @@ case "$ACTION" in
   key|rotate-key|add-students) [[ $# -eq 2 ]] || { echo 'key/rotate-key 需代號；add-students 需人數（教師版）。' >&2; exit 2; } ;;
   *) echo '用法：[deploy|switch|restart|status|stop|verify]；教師另有 key/rotate-key ID、add-students N。' >&2; exit 2 ;;
 esac
-# 時間限制（秒）只有這一份定義：limits 動作直接執行它，manager.py 匯入它
+# 可由 RISU_*_SECONDS 指定的時間限制（秒）只有這一份定義：limits 動作直接執行它，manager.py 匯入它
 # （service.sh 啟動 manager.py 時不經過本腳本的開頭）。
 read -r -d '' LIMITS_PY <<'CANTUS_LIMITS_PY' || true
 import os
@@ -479,6 +479,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
+# 主機設了 PYTHONSAFEPATH 時，直譯器不會自動加入腳本所在的資料夾。
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import limits  # 同一個資料夾的時間限制，由部署腳本寫出
 
 CLASSROOM = False
@@ -494,7 +496,7 @@ BACKEND, GATEWAY = 18080, 18081
 
 
 
-GATEWAY_STOP_TIMEOUT = 45
+GATEWAY_STOP_TIMEOUT = limits.limit('RISU_GATEWAY_GRACE_SECONDS')
 
 
 def say(message):
@@ -827,13 +829,17 @@ def spawn(kind, cmd, environment=None):
     write_json(APP / f'run/{kind}.json', {'pid': process.pid, 'identity': identity})
 
 
+def is_engine(kind):
+    return kind in ('llama', 'vllm')
+
+
 def stop(kind):
     data = owned(kind)
     if not data:
         return
     os.kill(data['pid'], signal.SIGTERM)
-    engine = kind in ('llama', 'vllm')
-    deadline = time.monotonic() + (limits.limit('RISU_ENGINE_GRACE_SECONDS') if engine else GATEWAY_STOP_TIMEOUT)
+    grace = limits.limit('RISU_ENGINE_GRACE_SECONDS') if is_engine(kind) else GATEWAY_STOP_TIMEOUT
+    deadline = time.monotonic() + grace
     while owned(kind):
         if time.monotonic() > deadline:
             raise RuntimeError(f'{kind} 尚未結束；未強制 kill，請查看日誌。')
@@ -859,7 +865,7 @@ def request(port, route, key=None, payload=None, timeout=10):
 
 def wait_for(kind, port, route, wanted, key=None):
     started = time.monotonic()
-    timeout_seconds = limits.limit('RISU_LOAD_LIMIT_SECONDS') if kind in ('llama', 'vllm') else 20
+    timeout_seconds = limits.limit('RISU_LOAD_LIMIT_SECONDS') if is_engine(kind) else 20
     deadline = started + timeout_seconds
     url = f'http://127.0.0.1:{port}{route}'
     report_path = APP / 'logs/startup-check.json'
@@ -898,7 +904,7 @@ def wait_for(kind, port, route, wanted, key=None):
         time.sleep(2)
     save_failure('timeout')
     observed = f'HTTP {last_status}' if last_status is not None else (last_error or '尚無回應')
-    if kind in ('llama', 'vllm'):
+    if is_engine(kind):
         hint = f'請由 {kind} 日誌確認模型載入、context 與記憶體狀態。'
     else:
         hint = '請由代理日誌確認監聽介面、Port、站台 Host 比對與路由；此錯誤不是模型記憶體不足的判定。'

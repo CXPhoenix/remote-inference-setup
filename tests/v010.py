@@ -2,6 +2,7 @@
 
 import asyncio
 import shlex
+import warnings
 from pathlib import Path
 
 import asyncssh
@@ -18,7 +19,7 @@ _ENGINES = {
     "basalt": ("deploy_basalt.sh", "risu-test/basalt", "model.basalt"),
 }
 
-# v0.1.0 的 Basalt 腳本在 bin/ 有 Caddy 執行檔時直接使用，所以先把快取的壓縮檔解到那裡。
+# 部署前先把快取的 Caddy 壓縮檔解到 bin/，fixture 不需要下載 Caddy。
 _UNPACK_CADDY = (
     "cd /workspace/basalt-llm && mkdir -p bin && chmod 700 bin && "
     "tar -xzOf cache/caddy_2.11.9_linux_amd64.tar.gz caddy > bin/caddy-2.11.9 && chmod 700 bin/caddy-2.11.9"
@@ -55,6 +56,8 @@ async def _run(machine, client_key, script: str, settings: dict[str, str]) -> No
     async with asyncssh.connect(
         "127.0.0.1", port=machine.port, username="root", client_keys=[str(client_key)],
         known_hosts=str(machine.known_hosts), connect_timeout=10,
+        # 不把 agent 或 X11 轉給容器，和 risu 一樣。
+        agent_forwarding=False, x11_forwarding=False,
     ) as connection:
         upload = (
             f"umask 077 && d=\"$(dirname {quoted})\" && mkdir -p \"$d\" && "
@@ -71,6 +74,8 @@ async def _run(machine, client_key, script: str, settings: dict[str, str]) -> No
                 encoding="utf-8", errors="replace", timeout=600,
             )
             if result.exit_status == 0:
+                if failures:
+                    warnings.warn(f"v0.1.0 的部署第二次才成功。第一次{failures[0]}")
                 return
             failures.append(
                 f"以 {result.exit_status} 結束。\nstdout：\n{result.stdout}\nstderr：\n{result.stderr}"

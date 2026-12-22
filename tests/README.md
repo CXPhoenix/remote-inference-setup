@@ -6,13 +6,16 @@
 
 ```bash
 uv sync
-uv run pytest                                          # 全部
-uv run pytest tests/test_basalt.py                     # 一個檔案
-uv run pytest tests/test_basalt.py -k nobody           # 一個測試
-uv run pytest --cov=risu --cov-report=term-missing     # 含 coverage
+uv run pytest -n 4                                          # 全部（平常的跑法）
+uv run pytest -n 4 --cov=risu --cov-report=term-missing     # 全部，含 coverage
+uv run pytest tests/test_basalt.py                          # 一個檔案
+uv run pytest tests/test_basalt.py -k nobody                # 一個測試
+uv run pytest --cov=risu --cov-report=term-missing          # 最後的 gate：全部、循序
 ```
 
-要同時跑幾個檔案，就各開一個 pytest 行程（容器名稱帶隨機碼，不會撞名）。同一時間最多 3 到 4 個容器。coverage 只在單一行程量。
+`-n` 最多 4。session 共用的主機 fixture 每個 worker 各開一份，4 個 worker 時最多約 11 個容器。收尾的 gate 仍循序執行。
+
+第一次執行需要網路：建置測試用的 image，以及從 GitHub 與 PyPI 下載 `tests/downloads.txt` 列出的檔案。
 
 不要加 `-p no:cacheprovider`：下載快取放在 pytest 的 cache 目錄。
 
@@ -23,24 +26,24 @@ uv run pytest --cov=risu --cov-report=term-missing     # 含 coverage
 ```python
 def test_example(new_host, client_key):
     machine = new_host(environment={"RISU_LOAD_LIMIT_SECONDS": "4"})
-    code, out, err = risu("deploy", *target(machine, client_key), "--model-path", "/models/local.gguf")
+    code, out, err = risu("deploy", *ssh_options(machine, client_key), "--model-path", "/models/local.gguf")
 ```
 
 - 位置參數是額外的 `docker run` 選項，例如 `new_host("--memory", "2g")`。
-- `command=(...)` 取代 image 的啟動指令，要自己啟動 sshd。例如讓 PID 1 不回收子行程：`new_host(command=("sh", "-c", "/usr/sbin/sshd -D -e & exec sleep infinity"))`。
-- `environment` 寫進 `/etc/environment`。不要用 `docker run -e`：sshd 為每個 session 重新建立環境變數，容器的環境變數傳不到 SSH session。
+- `command=(...)` 取代 image 的啟動指令，要自己啟動 sshd。例如讓 PID 1 不回收子程序：`new_host(command=("sh", "-c", "/usr/sbin/sshd -D -e & exec sleep infinity"))`。
+- `environment` 寫進 `/etc/environment`。不要用 `docker run -e`：sshd 為每個 session 重新建立環境變數，容器的環境變數傳不到 SSH session（例外：RISU 會從 PID 1 補回 `PATH`、`LD_LIBRARY_PATH`、`CUDA_*`、`NVIDIA_*` 與 `VIRTUAL_ENV`）。
 
-不做部署、只讀取的測試用 session 共用的 `host_a`（沒有 GPU）與 `host_b`（有假 GPU）。
+不做部署、只讀取的測試用 session 共用的 `host_a`（沒有 GPU）與 `host_b`（有假 GPU、沒有參數說明的 `llama-server`，沒有 vLLM）。會在這種主機上留下檔案的測試改用 `fresh_host_b`：條件和 `host_b` 相同，但只給一個測試用。
 
 ## risu() 與 start_risu()
 
 ```python
-code, out, err = risu("status", *target(machine, client_key))   # 最多等 120 秒
-run = start_risu("tunnel", *target(machine, client_key))
+code, out, err = risu("status", *ssh_options(machine, client_key))   # 最多等 120 秒
+run = start_risu("tunnel", *ssh_options(machine, client_key))
 try:
     run.output()      # 到目前為止的 (stdout, stderr)
     run.interrupt()   # 像按下 Ctrl+C
-    run.wait(30)      # 逾時會結束整個行程樹並丟出 TimeoutError
+    run.wait(30)      # 逾時會結束整個程序樹並丟出 TimeoutError
 finally:
     run.kill()
 ```
@@ -53,7 +56,7 @@ finally:
 
 | 替身 | 回報內容 | 依據 |
 |---|---|---|
-| `llama-server` | `/health` 公開；`/props`（`model_alias`、`model_path`）與 `/v1/models` 要 Key | llama.cpp b12864 `tools/server/server-http.cpp`、`server-context.cpp` |
+| `llama-server` | `/health` 與 `/v1/health` 公開；`/props`（`model_alias`、`model_path`）與 `/v1/models` 要 Key | llama.cpp b12864 `tools/server/server-http.cpp`、`server-context.cpp` |
 | `vllm` | 只有 `/v1` 開頭的路徑要 Key；`/v1/models` 的 `root` 是模型路徑 | vLLM 0.24.0 `vllm/entrypoints/openai/models/serving.py`、`vllm/entrypoints/serve/utils/server_utils.py` |
 | `basalt` | `/health`（含 `loaded`）公開；`/props` 與 `/v1/models` 要 Key | Basalt v0.10.0 `serve/handler.py`、`serve/handler_pages.py` |
 
@@ -65,10 +68,12 @@ finally:
 
 | 名稱 | 效果 |
 |---|---|
-| `never-listen` | 記下 `started` 後不開始監聽；收到 SIGTERM 仍會結束 |
+| `never-listen` | 記下 `started` 後不開始監聽；收到 SIGTERM 仍會結束。引擎啟動前設定 |
+| `linger` | 內容是秒數；收到 SIGTERM 後主執行緒先結束，另一個執行緒繼續監聽這麼久，程序才結束。引擎啟動前設定 |
 | `reply-delay` | 內容是秒數；帶有效 Key 的對話請求記下 `chat` 後才延遲回覆 |
+| `stream-delay` | 內容是秒數；只延遲串流的對話請求 |
 
-事件紀錄在 `/opt/risu-test/log/<替身>.jsonl`，事件有 `started`、`listening`、`chat`，不記 Key。時間是容器的 monotonic clock，量間隔時用 `probes.clock()` 取同一個時鐘，不要用牆鐘。
+事件紀錄在 `/opt/risu-test/log/<替身>.jsonl`，事件有 `started`、`listening`、`chat`（`stream` 表示是否串流）、`health`（`authorization` 表示請求有沒有帶 `Authorization`），不記 Key。時間是容器的 monotonic clock，量間隔時用 `probes.clock()` 取同一個時鐘，不要用系統時間。
 
 ```python
 set_behaviour(container, "reply-delay", "60")
@@ -78,7 +83,7 @@ asked = [e["time"] for e in events(container, "basalt") if e["event"] == "chat" 
 clear_behaviour(container, "reply-delay")
 ```
 
-停不下來的行程用 `pids_named()`、`send_signal(..., "STOP")`、`wait_for_sigterm()`、`wait_until_gone()`。指令放在 `try`，`finally` 裡呼叫 `run.kill()` 並送 `CONT`，斷言失敗才不會留下卡住的指令。
+停不下來的程序用 `pids_named()`、`send_signal(..., "STOP")`、`wait_for_sigterm()`、`wait_until_gone()`。指令放在 `try`，`finally` 裡呼叫 `run.kill()` 並送 `CONT`，斷言失敗才不會留下卡住的指令。
 
 ### 增加一種失敗模式
 
@@ -109,7 +114,7 @@ v010_deployment(machine, "vllm")   # "llama.cpp"、"vllm" 或 "basalt"
 v010_deployment(other, "llama.cpp", {"MODEL_SOURCE": "local", "LOCAL_MODEL_PATH": "/models/local.gguf"})
 ```
 
-第三個參數是另外加上或取代的環境變數。部署期間 `main` 指向舊版，結束後移到新版。第一次部署沒有成功時會再執行一次，兩次都失敗才丟出錯誤。`tests/v0_1_0/` 是凍結的檔案，永遠不修改。
+第三個參數是另外加上或取代的環境變數。部署期間 `main` 指向舊版，結束後移到新版。第一次部署沒有成功時會再執行一次：第二次成功會發出附第一次輸出的 warning，兩次都失敗才丟出錯誤。`tests/v0_1_0/` 是凍結的檔案，永遠不修改。
 
 ## 時間限制
 
@@ -125,13 +130,13 @@ v010_deployment(other, "llama.cpp", {"MODEL_SOURCE": "local", "LOCAL_MODEL_PATH"
 
 classic 是 `deploy_student_llama.sh`（llama.cpp 與 vLLM）。classic 沒有指定 Gateway 寬限時，實際用 45 與 `shutdown_grace + 15` 中較大的值。vLLM 工作程序的寬限在服務啟動時固定，要在 `deploy` 或 `restart` 之前設定，而且引擎寬限要比它長。
 
-測試用 `new_host(environment={...})` 縮短限制。兩支腳本都有 `limits` 動作，印出目前生效的值；它只讀環境變數，不需要 Deployment，也不寫任何檔案，CLI 不提供：
+測試用 `new_host(environment={...})` 縮短限制。兩支腳本都有 `limits` 動作，印出依環境變數與預設值算出的秒數；它只讀環境變數，不需要 Deployment，也不寫任何檔案，CLI 不提供：
 
 ```bash
 docker exec -i -e RISU_LOAD_LIMIT_SECONDS=4 <容器> bash -s limits < src/risu/remote/deploy_basalt.sh
 ```
 
-`limits` 印的是環境變數與預設值的結果，不讀 Deployment 的 `shutdown_grace`。
+所以 `limits` 不反映 Deployment 的 `shutdown_grace`。
 
 界線：這些限制與 `HF_ENDPOINT` 不是 Deployment 的選項。RISU 不比較、不儲存它們，也不會出現在印出的指令裡。
 
@@ -156,5 +161,5 @@ uv run python -c "import hashlib,pathlib; print(hashlib.sha256(pathlib.Path('src
 - 引擎替身是 Python 程式：`/proc/PID/exe` 是 `/opt/risu-test/engines/<名稱>`，不是啟動時用的腳本路徑。
 - 替身沒有真正引擎那樣的工作程序。
 - 測試只涵蓋 x86_64。
-- coverage 不計被 kill 的行程。
+- coverage 不計被 kill 的程序。
 - `interrupt()` 只在 Windows 上跑過。
