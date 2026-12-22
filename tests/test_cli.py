@@ -1,4 +1,4 @@
-"""以子行程執行安裝後的 risu，對真正的 sshd 容器驗證輸出與 exit code。"""
+"""以子程序執行安裝後的 risu，對真正的 sshd 容器驗證輸出與 exit code。"""
 
 import hashlib
 import subprocess

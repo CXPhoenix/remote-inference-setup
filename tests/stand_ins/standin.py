@@ -91,14 +91,15 @@ def serve(engine, host, port, alias, keys, needs_key, pages):
     if linger is None:
         server.serve_forever()
     else:
-        _serve_and_linger(server, float(linger))
+        _serve_and_linger(engine, server, float(linger))
 
 
-def _serve_and_linger(server, seconds):
+def _serve_and_linger(engine, server, seconds):
     """收到 SIGTERM 時主執行緒先結束，另一個執行緒繼續監聽 seconds 秒，程序才結束。"""
     threading.Thread(target=server.serve_forever).start()
 
     def end_main_thread(signum, frame):
+        record(engine, "ending")
         threading.Timer(seconds, os._exit, args=(0,)).start()
         # x86_64 的 syscall 60（exit）只結束呼叫它的執行緒，不是整個程序。
         ctypes.CDLL(None).syscall(60, 0)

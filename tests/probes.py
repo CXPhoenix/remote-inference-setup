@@ -54,7 +54,7 @@ _BEHAVIOUR = "/opt/risu-test/behaviour"
 
 
 def set_behaviour(container: str, name: str, value: str = "") -> None:
-    """設定引擎替身的行為檔（never-listen、reply-delay）。"""
+    """設定引擎替身的行為檔；可用的名稱見 tests/README.md。"""
     in_host(container, "sh", "-c", 'printf %s "$1" > "$2"', "sh", value, f"{_BEHAVIOUR}/{name}")
 
 
@@ -99,7 +99,8 @@ while True:
             status = dict(line.split(":", 1) for line in file)
     except (FileNotFoundError, ProcessLookupError):
         break
-    if status["State"].strip().startswith("Z"):
+    # Z 只表示主執行緒結束；只剩一條執行緒才是整個程序結束。
+    if status["State"].strip().startswith("Z") and int(status["Threads"]) == 1:
         break
     if event == "term" and any(int(status[key], 16) >> 14 & 1 for key in ("SigPnd", "ShdPnd")):
         break
@@ -114,5 +115,5 @@ def wait_for_sigterm(container: str, pid: int) -> float:
 
 
 def wait_until_gone(container: str, pid: int) -> float:
-    """程序結束（或只剩未回收的紀錄）時的時間。"""
+    """程序結束時的時間：/proc 裡沒有它，或狀態是 Z 且只剩一條執行緒（未回收的紀錄）。"""
     return float(in_host(container, "python3", "-c", _WAIT_PROCESS, str(pid), "gone"))

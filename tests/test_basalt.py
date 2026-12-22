@@ -129,10 +129,12 @@ def test_stop_waits_until_an_engine_that_is_still_ending_has_ended(new_host, cli
     host = ssh_options(machine, client_key)
     code, out, err = risu("deploy", *host, "--engine", "basalt", "--model-path", "/models/local.basalt")
     assert code == 0, out + err
-    since = clock(machine.container)
 
     code, out, err = risu("stop", *host)
+    # 緊接著 stop 取時間，中間不做別的事。
+    ended = clock(machine.container)
 
     assert code == 0, out + err
+    (ending,) = [e["time"] for e in events(machine.container, "basalt") if e["event"] == "ending"]
+    assert ended - ending >= 4, ended - ending
     assert ENGINE_PORT not in listening_ports(machine.container)
-    assert clock(machine.container) - since >= 4, "替身沒有拖住結束，這個測試沒有意義"

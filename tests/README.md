@@ -13,7 +13,7 @@ uv run pytest tests/test_basalt.py -k nobody                # 一個測試
 uv run pytest --cov=risu --cov-report=term-missing          # 最後的 gate：全部、循序
 ```
 
-`-n` 最多 4。session 共用的主機 fixture 每個 worker 各開一份，4 個 worker 時最多約 11 個容器。收尾的 gate 仍循序執行。
+`-n` 最多 4。session 共用的主機 fixture 每個 worker 各開一份，4 個 worker 時最多 12 個容器。收尾的 gate 仍循序執行。
 
 第一次執行需要網路：建置測試用的 image，以及從 GitHub 與 PyPI 下載 `tests/downloads.txt` 列出的檔案。
 
@@ -73,7 +73,7 @@ finally:
 | `reply-delay` | 內容是秒數；帶有效 Key 的對話請求記下 `chat` 後才延遲回覆 |
 | `stream-delay` | 內容是秒數；只延遲串流的對話請求 |
 
-事件紀錄在 `/opt/risu-test/log/<替身>.jsonl`，事件有 `started`、`listening`、`chat`（`stream` 表示是否串流）、`health`（`authorization` 表示請求有沒有帶 `Authorization`），不記 Key。時間是容器的 monotonic clock，量間隔時用 `probes.clock()` 取同一個時鐘，不要用系統時間。
+事件紀錄在 `/opt/risu-test/log/<替身>.jsonl`，事件有 `started`、`listening`、`ending`（`linger` 生效時收到 SIGTERM）、`chat`（`stream` 表示是否串流）、`health`（`authorization` 表示請求有沒有帶 `Authorization`），不記 Key。時間是容器的 monotonic clock，量間隔時用 `probes.clock()` 取同一個時鐘，不要用系統時間。
 
 ```python
 set_behaviour(container, "reply-delay", "60")

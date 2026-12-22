@@ -2,7 +2,7 @@
 
 v0.1.0 在 Remote Host 上執行的部署腳本與包裝內容，逐 byte 取自 commit `6f55788032aec1a5b47bce82576f826f54ede6a0`。測試用它們建立 v0.1.0 的 Deployment（見 `tests/v010.py`）。
 
-上表以外的步驟不是凍結的檔案，由 `tests/v010.py` 重現：上傳腳本的指令、`set -euo pipefail` 與各個 `export` 行、`exec bash "$script" deploy`，以及 `deploy` 送出的環境變數與順序。
+下表以外的步驟不是凍結的檔案，由 `tests/v010.py` 重現：上傳腳本的指令、`set -euo pipefail` 與各個 `export` 行、`exec bash "$script" deploy`，以及 `deploy` 送出的環境變數與順序。
 
 **這個資料夾裡的腳本永遠不可修改。** 目前版本的腳本在 `src/risu/remote/`。
 

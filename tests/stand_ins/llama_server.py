@@ -24,6 +24,7 @@ else:
     listed = {"object": "list", "data": [{"id": alias, "object": "model"}]}
     pages = {
         "/health": {"status": "ok"},
+        "/v1/health": {"status": "ok"},
         "/props": {"model_alias": alias, "model_path": model},
         "/v1/models": listed,
     }

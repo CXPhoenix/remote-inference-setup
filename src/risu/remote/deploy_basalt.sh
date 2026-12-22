@@ -85,44 +85,56 @@ saved() { [[ -s "$SAVED" ]] && sed -n "s/^$1=//p" "$SAVED" | head -n 1 || true; 
 S_HOME="$(saved BASALT_HOME)"; S_MODEL="$(saved MODEL)"; S_NAME="$(saved NAME)"
 S_CTX="$(saved CTX)"; S_PORT="$(saved PORT)"; S_PRIVATE="$(saved PRIVATE)"
 
-# running_pid <pidfile> <程式名稱>：只承認本腳本啟動、而且仍是該程式的 PID。
+# 讀不到一個仍然存在的程序的狀態是錯誤，不等於它已經結束。
+unreadable() { fail "讀不到程序 $1 的狀態；服務可能仍在執行，紀錄已保留。"; }
+
+# running_pid <pidfile> <程式名稱>：只承認本腳本啟動、而且仍是該程式的 PID，放進 RUNNING_PID。
 running_pid() {
-  local pid
+  local -a args
+  RUNNING_PID=''
   [[ -s "$1" ]] || return 1
-  pid="$(cat "$1")"
-  [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null \
-    && grep -qa "$2" "/proc/$pid/cmdline" 2>/dev/null && printf '%s' "$pid"
+  read -r RUNNING_PID 2>/dev/null < "$1" || true
+  [[ "$RUNNING_PID" =~ ^[0-9]+$ ]] && kill -0 "$RUNNING_PID" 2>/dev/null || return 1
+  if ! mapfile -d '' -t args 2>/dev/null < "/proc/$RUNNING_PID/cmdline"; then
+    kill -0 "$RUNNING_PID" 2>/dev/null && unreadable "$RUNNING_PID"
+    return 1
+  fi
+  [[ "${args[*]}" == *"$2"* ]]
 }
 
-# 開機後的整秒數；讀不到時回傳 1。
-uptime_seconds() { local up rest; read -r up rest < /proc/uptime && [[ "$up" =~ ^[0-9]+\.[0-9]+$ ]] || return 1; printf '%s' "${up%%.*}"; }
-
-# process_start <pid>：印出程序的啟動時間；程序已經結束時回傳 1。
-# 已經結束是指 /proc 裡沒有它，或狀態是 Z、X、x 且只剩一條執行緒；Z 但還有其他執行緒時尚未結束。
+# process_start <pid>：把程序的啟動時間放進 PROCESS_START；程序已經結束時回傳 1。
+# Z、X 只表示主執行緒結束；還有其他執行緒時，port 與記憶體尚未釋放，不算結束。
 process_start() {
-  local stat fields
-  stat="$(cat "/proc/$1/stat" 2>/dev/null)" && [[ -n "$stat" ]] || return 1
-  # 程式名稱可能含空白與括號，所以從最後一個 ") " 之後開始數：第 3 欄是 fields[0]。
-  read -r -a fields <<< "${stat##*\) }"
+  local -a lines fields
+  local stat
+  if ! mapfile -t lines 2>/dev/null < "/proc/$1/stat" || (( ${#lines[@]} == 0 )); then
+    kill -0 "$1" 2>/dev/null && unreadable "$1"
+    return 1
+  fi
+  # 程式名稱可能含空白、括號與換行：併成一行，取最後一個 ") " 之後的欄位（全是狀態字母與數字）。
+  stat="${lines[*]}"
+  fields=(${stat##*\) })
+  # fields[0] 是狀態，fields[17] 是執行緒數，fields[19] 是啟動時間。
   [[ "${fields[0]}" == [ZXx] ]] && (( fields[17] <= 1 )) && return 1
-  printf '%s' "${fields[19]}"
+  PROCESS_START="${fields[19]}"
 }
 
-# same_process <pid> <啟動時間>：PID 與啟動時間都相同，才是同一個程序。
-same_process() { local start; start="$(process_start "$1")" && [[ "$start" == "$2" ]]; }
+# same_process <pid> <啟動時間>：PID 會被重複使用，兩者都相同才是同一個程序。
+same_process() { process_start "$1" && [[ "$PROCESS_START" == "$2" ]]; }
 
 # stop_one <pidfile> <程式名稱> <寬限秒數>：送 SIGTERM，寬限時間過後仍在就 SIGKILL。
 stop_one() {
-  local pid start since now
-  pid="$(running_pid "$1" "$2")" || { rm -f "$1"; return 0; }
-  start="$(process_start "$pid")" || { rm -f "$1"; return 0; }
-  # 送出 SIGTERM 之前起算；讀不到開機秒數時不等待。
-  since="$(uptime_seconds)" || since=0
-  kill "$pid" 2>/dev/null || true
-  while same_process "$pid" "$start" && now="$(uptime_seconds)" && (( now - since <= $3 )); do sleep 0.5; done
-  if same_process "$pid" "$start"; then kill -KILL "$pid" 2>/dev/null || true; fi
-  # 只刪仍然記著這個 PID 的 pidfile。
-  if [[ "$(cat "$1" 2>/dev/null)" == "$pid" ]]; then rm -f "$1"; fi
+  local pid start left recorded=''
+  if running_pid "$1" "$2" && pid=$RUNNING_PID && process_start "$pid"; then
+    start=$PROCESS_START
+    if same_process "$pid" "$start"; then kill "$pid" 2>/dev/null || true; fi
+    # 每輪至少 0.5 秒，所以寬限時間不會縮短。
+    for (( left = $3 * 2; left > 0; left-- )); do same_process "$pid" "$start" || break; sleep 0.5; done
+    if same_process "$pid" "$start"; then kill -KILL "$pid" 2>/dev/null || true; fi
+  fi
+  # pidfile 在這期間改記了別的 PID（有人寫了新的）就保留，否則刪除。
+  read -r recorded 2>/dev/null < "$1" || true
+  [[ "$recorded" != "$RUNNING_PID" ]] || rm -f "$1"
 }
 
 stop_server() {
@@ -134,8 +146,8 @@ stop_server() {
 health() { curl -fsS --max-time 5 "http://127.0.0.1:$1/health" 2>/dev/null; }
 
 if [[ "$ACTION" == status ]]; then
-  if pid="$(running_pid "$PIDFILE" basalt)"; then say "basalt: running PID $pid"; else say 'basalt: stopped'; fi
-  if pid="$(running_pid "$CADDY_PIDFILE" caddy)"; then say "caddy: running PID $pid"; else say 'caddy: stopped'; fi
+  if running_pid "$PIDFILE" basalt; then say "basalt: running PID $RUNNING_PID"; else say 'basalt: stopped'; fi
+  if running_pid "$CADDY_PIDFILE" caddy; then say "caddy: running PID $RUNNING_PID"; else say 'caddy: stopped'; fi
   say "模型：${S_NAME:-尚未部署}"
   say "推論引擎：basalt（$S_HOME）"
   say "Gateway：caddy；公開 Port：${S_PORT}；Backend：${S_PRIVATE}"
@@ -160,8 +172,8 @@ verify() {
 }
 
 if [[ "$ACTION" == verify ]]; then
-  running_pid "$PIDFILE" basalt >/dev/null || fail 'basalt 沒有在執行。請先 deploy 或 restart。'
-  running_pid "$CADDY_PIDFILE" caddy >/dev/null || fail 'Gateway（caddy）沒有在執行。請先 deploy 或 restart。'
+  running_pid "$PIDFILE" basalt || fail 'basalt 沒有在執行。請先 deploy 或 restart。'
+  running_pid "$CADDY_PIDFILE" caddy || fail 'Gateway（caddy）沒有在執行。請先 deploy 或 restart。'
   verify "$S_PORT" "$S_NAME"
   exit 0
 fi
@@ -391,15 +403,18 @@ say "啟動 basalt serve（loopback port $PRIVATE，模型 $NAME）…"
 echo $! > "$PIDFILE"
 
 loaded=0
-load_started="$(uptime_seconds)" || fail '讀不到 /proc/uptime。'
+waited=0
 reported=0
-# 只取整秒：用 <= 才能保證至少等滿限制。
-while now="$(uptime_seconds)" && (( now - load_started <= LOAD_LIMIT )); do
+# waited 是自己數的秒數：每輪 sleep 1 秒；health 用滿它的 5 秒上限（curl 的 exit status 28）再加 5。
+while (( waited <= LOAD_LIMIT )); do
   # 每次檢查前先等 1 秒。
   sleep 1
-  running_pid "$PIDFILE" basalt >/dev/null || { tail -n 30 "$LOG" >&2 || true; fail 'basalt 啟動後隨即結束；上面是記錄檔的最後幾行。'; }
-  if reply="$(health "$PRIVATE")" && [[ "$reply" =~ \"loaded\"[[:space:]]*:[[:space:]]*true ]]; then loaded=1; break; fi
-  waited=$((now - load_started))
+  waited=$((waited + 1))
+  running_pid "$PIDFILE" basalt || { tail -n 30 "$LOG" >&2 || true; fail 'basalt 啟動後隨即結束；上面是記錄檔的最後幾行。'; }
+  health_status=0
+  reply="$(health "$PRIVATE")" || health_status=$?
+  if (( health_status == 0 )) && [[ "$reply" =~ \"loaded\"[[:space:]]*:[[:space:]]*true ]]; then loaded=1; break; fi
+  if (( health_status == 28 )); then waited=$((waited + 5)); fi
   if (( waited - reported >= 60 )); then say "仍在載入模型…（已等 $waited 秒）"; reported=$waited; fi
 done
 (( loaded )) || fail "等了 $LOAD_LIMIT 秒模型仍未載入完成。請看 $LOG"
@@ -412,7 +427,7 @@ for i in $(seq 1 40); do
   sleep 0.5
   code="$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/v1/models" 2>/dev/null || true)"
   [[ "$code" == 401 ]] && break
-  running_pid "$CADDY_PIDFILE" caddy >/dev/null || { tail -n 20 "$CADDY_LOG" >&2 || true; fail 'caddy 啟動後隨即結束；上面是記錄檔的最後幾行。'; }
+  running_pid "$CADDY_PIDFILE" caddy || { tail -n 20 "$CADDY_LOG" >&2 || true; fail 'caddy 啟動後隨即結束；上面是記錄檔的最後幾行。'; }
 done
 [[ "$code" == 401 ]] || fail "Gateway 沒有就緒（未帶 Key 的請求得到 $code，應為 401）。請看 $CADDY_LOG"
 verify "$PORT" "$NAME"

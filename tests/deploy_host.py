@@ -5,6 +5,7 @@ import io
 import os
 import shutil
 import tarfile
+import time
 import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -32,28 +33,40 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _read_cached(path: Path) -> bytes:
+    """讀快取檔。另一個 worker 正在替換同名檔時，Windows 會短暫拒絕開啟，所以重試約 2 秒。"""
+    for _ in range(20):
+        try:
+            return path.read_bytes()
+        except PermissionError:
+            time.sleep(0.1)
+    return path.read_bytes()
+
+
 def _fetch(folder: Path, sha256: str, url: str) -> bytes:
     name = url.rsplit("/", 1)[1]
     path = folder / name
-    if not path.exists():
-        part = folder / f"{name}.{os.getpid()}.part"
+    if path.exists():
+        data = _read_cached(path)
+        if _sha256(data) != sha256:
+            raise RuntimeError(f"快取檔的 SHA-256 不符，請刪除後重跑：{path}")
+        return data
+    part = folder / f"{name}.{os.getpid()}.part"
+    try:
+        with urllib.request.urlopen(url, timeout=120) as response, part.open("wb") as out:
+            shutil.copyfileobj(response, out)
+        data = part.read_bytes()
+        if _sha256(data) != sha256:
+            raise RuntimeError(f"下載內容的 SHA-256 不符：{url}")
         try:
-            with urllib.request.urlopen(url, timeout=120) as response, part.open("wb") as out:
-                shutil.copyfileobj(response, out)
-            if _sha256(part.read_bytes()) != sha256:
-                raise RuntimeError(f"下載內容的 SHA-256 不符：{url}")
-            try:
-                part.replace(path)
-            except PermissionError:
-                # 多個 worker 同時下載同一個檔案時，Windows 不讓人替換別人正開著的檔案；
-                # 已經有人放好就用那一份，雜湊在下面照樣比對。
-                if not path.exists():
-                    raise
-        finally:
-            part.unlink(missing_ok=True)
-    data = path.read_bytes()
-    if _sha256(data) != sha256:
-        raise RuntimeError(f"快取檔的 SHA-256 不符，請刪除後重跑：{path}")
+            part.replace(path)
+        except PermissionError:
+            # 多個 worker 同時下載同一個檔案時，Windows 不讓人替換別人正開著的檔案；
+            # 已經有人放好就不必再放，手上這份的雜湊已比對過。
+            if not path.exists():
+                raise
+    finally:
+        part.unlink(missing_ok=True)
     return data
 
 

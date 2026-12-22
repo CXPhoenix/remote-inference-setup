@@ -10,11 +10,11 @@ from risu_cli import risu, start_risu, ssh_options
 
 # 斷言範圍的容許誤差（秒）。「早」是起點比限制實際起算晚一點；「晚」是指令收尾與排程的延遲。
 _EVENT_EARLY = 0.5  # 起點是替身記下的事件
-_SIGNAL_EARLY = 1  # 起點是輪詢看到的 SIGTERM，而且腳本以整秒計時
+_SIGNAL_EARLY = 0.5  # 起點是輪詢看到的 SIGTERM：只有輪詢的延遲會讓量到的值變短
 _LOAD_LATE = 12
 _REPLY_LATEST = 9  # 回覆限制 4 秒的總上限，要低於沒有指定時的 10 秒請求逾時
 _ENGINE_LATE = 10
-_GATEWAY_LATE = 3  # 3 + 3 不高於引擎那段的下限 6，兩個寬限時間用錯就會有一段失敗
+_GATEWAY_LATE = 6  # 3 + 6 低於引擎那段的下限 9.5，兩個寬限時間用錯就會有一段失敗
 _WORKER_LATE = 6
 
 # llama.cpp 與 Basalt 各走一支部署腳本。
@@ -79,7 +79,9 @@ def _stop_while_paused(container: str, host: list[str], pid: int, until_gone: bo
 @_BOTH_SCRIPTS
 def test_shortened_reply_limit_and_grace_periods_are_obeyed(new_host, client_key, engine, stand_in, model):
     machine = new_host(environment={
-        "RISU_REPLY_LIMIT_SECONDS": "4", "RISU_ENGINE_GRACE_SECONDS": "7", "RISU_GATEWAY_GRACE_SECONDS": "3",
+        "RISU_REPLY_LIMIT_SECONDS": "4", "RISU_ENGINE_GRACE_SECONDS": "10", "RISU_GATEWAY_GRACE_SECONDS": "3",
+        # llama.cpp 的部署腳本：主機設了 PYTHONSAFEPATH 時，manager.py 仍要匯入得到 limits.py。
+        "PYTHONSAFEPATH": "1",
     })
     container, host = machine.container, ssh_options(machine, client_key)
     code, out, err = risu("deploy", *host, "--engine", engine, "--model-path", model)
@@ -94,7 +96,7 @@ def test_shortened_reply_limit_and_grace_periods_are_obeyed(new_host, client_key
     # 停不下來的引擎：從 SIGTERM 送達起，等它的寬限時間。
     (engine_pid,) = pids_named(container, stand_in)
     elapsed = _stop_while_paused(container, host, engine_pid)
-    assert 7 - _SIGNAL_EARLY <= elapsed < 7 + _ENGINE_LATE, elapsed
+    assert 10 - _SIGNAL_EARLY <= elapsed < 10 + _ENGINE_LATE, elapsed
     wait_until_gone(container, engine_pid)
 
     code, out, err = risu("restart", *host)

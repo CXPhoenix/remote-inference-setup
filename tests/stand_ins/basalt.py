@@ -24,13 +24,15 @@ else:
     model, alias = config["models"][0]["model"], config["models"][0]["alias"]
     if not os.path.isfile(model):
         sys.exit(f"model not found: {model}")
+    health = {"status": "ok", "loaded": True}
     pages = {
-        "/health": {"status": "ok", "loaded": True},
+        "/health": health,
+        "/api/health": health,
         "/props": {"model_alias": alias, "model_path": model},
         "/v1/models": {"object": "list", "data": [{"id": alias, "object": "model"}]},
     }
     server = config["server"]
     serve(
         "basalt", server["host"], server["port"], alias, keys,
-        lambda path: path != "/health", pages,
+        lambda path: path not in ("/health", "/api/health"), pages,
     )
