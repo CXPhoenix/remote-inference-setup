@@ -136,5 +136,5 @@ def test_stop_waits_until_an_engine_that_is_still_ending_has_ended(new_host, cli
 
     assert code == 0, out + err
     (ending,) = [e["time"] for e in events(machine.container, "basalt") if e["event"] == "ending"]
-    assert ended - ending >= 4, ended - ending
+    assert 4 <= ended - ending < 30, ended - ending
     assert ENGINE_PORT not in listening_ports(machine.container)

@@ -13,7 +13,9 @@ FLAGS = (
 )
 
 args = sys.argv[1:]
-if args[:1] == ["serve"] and args[1].startswith("--help"):
+if "--version" in args:
+    print("version: stand-in")
+elif args[:1] == ["serve"] and args[1].startswith("--help"):
     print(FLAGS)
 else:
     record("vllm", "started")

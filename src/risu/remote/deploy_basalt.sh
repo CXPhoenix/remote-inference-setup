@@ -90,16 +90,16 @@ unreadable() { fail "讀不到程序 $1 的狀態；服務可能仍在執行，�
 
 # running_pid <pidfile> <程式名稱>：只承認本腳本啟動、而且仍是該程式的 PID，放進 RUNNING_PID。
 running_pid() {
-  local -a args
+  local rc=0
   RUNNING_PID=''
   [[ -s "$1" ]] || return 1
   read -r RUNNING_PID 2>/dev/null < "$1" || true
   [[ "$RUNNING_PID" =~ ^[0-9]+$ ]] && kill -0 "$RUNNING_PID" 2>/dev/null || return 1
-  if ! mapfile -d '' -t args 2>/dev/null < "/proc/$RUNNING_PID/cmdline"; then
-    kill -0 "$RUNNING_PID" 2>/dev/null && unreadable "$RUNNING_PID"
-    return 1
-  fi
-  [[ "${args[*]}" == *"$2"* ]]
+  # grep：0 是相符，1 是不符，2 以上是讀不到。
+  grep -qa -- "$2" "/proc/$RUNNING_PID/cmdline" 2>/dev/null || rc=$?
+  (( rc > 1 )) || return "$rc"
+  kill -0 "$RUNNING_PID" 2>/dev/null && unreadable "$RUNNING_PID"
+  return 1
 }
 
 # process_start <pid>：把程序的啟動時間放進 PROCESS_START；程序已經結束時回傳 1。
@@ -127,7 +127,7 @@ stop_one() {
   local pid start left recorded=''
   if running_pid "$1" "$2" && pid=$RUNNING_PID && process_start "$pid"; then
     start=$PROCESS_START
-    if same_process "$pid" "$start"; then kill "$pid" 2>/dev/null || true; fi
+    kill "$pid" 2>/dev/null || true
     # 每輪至少 0.5 秒，所以寬限時間不會縮短。
     for (( left = $3 * 2; left > 0; left-- )); do same_process "$pid" "$start" || break; sleep 0.5; done
     if same_process "$pid" "$start"; then kill -KILL "$pid" 2>/dev/null || true; fi
@@ -143,7 +143,7 @@ stop_server() {
 }
 
 # 直接問 loopback 上的 Basalt，不經 Gateway（Gateway 不轉送 /health）。/health 不需要 Key。
-health() { curl -fsS --max-time 5 "http://127.0.0.1:$1/health" 2>/dev/null; }
+health() { curl -q -fsS --max-time 5 "http://127.0.0.1:$1/health" 2>/dev/null; }
 
 if [[ "$ACTION" == status ]]; then
   if running_pid "$PIDFILE" basalt; then say "basalt: running PID $RUNNING_PID"; else say 'basalt: stopped'; fi

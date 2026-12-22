@@ -22,6 +22,9 @@ def test_first_deployment_serves_the_newer_revision_until_stopped(
     name, host = machine.container, ssh_options(machine, client_key)
     source = ["--repo", repo] + (["--file", file] if file else [])
 
+    code, out, err = risu("preflight", *host, "--engine", engine)
+    assert code == 0, out + err
+
     code, out, err = risu("deploy", *host, "--engine", engine, *source)
     assert code == 0, out + err
 

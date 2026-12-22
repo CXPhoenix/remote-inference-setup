@@ -10,7 +10,8 @@ from risu_cli import risu, start_risu, ssh_options
 
 # 斷言範圍的容許誤差（秒）。「早」是起點比限制實際起算晚一點；「晚」是指令收尾與排程的延遲。
 _EVENT_EARLY = 0.5  # 起點是替身記下的事件
-_SIGNAL_EARLY = 0.5  # 起點是輪詢看到的 SIGTERM：只有輪詢的延遲會讓量到的值變短
+# 起點是輪詢看到的 SIGTERM。比實際送出晚（輪詢間隔，或觀察用的 docker exec 在 SIGTERM 之後才啟動）時，量到的值偏短。
+_SIGNAL_EARLY = 0.5
 _LOAD_LATE = 12
 _REPLY_LATEST = 9  # 回覆限制 4 秒的總上限，要低於沒有指定時的 10 秒請求逾時
 _ENGINE_LATE = 10
@@ -27,6 +28,10 @@ _BOTH_SCRIPTS = pytest.mark.parametrize(
 )
 
 
+# 兩支腳本因為超過載入限制而放棄時的訊息。
+_LOAD_GIVE_UP = {"llama.cpp": "就緒檢查逾時（4s）", "basalt": "等了 4 秒模型仍未載入完成"}
+
+
 @_BOTH_SCRIPTS
 def test_a_shortened_load_limit_is_obeyed(new_host, client_key, engine, stand_in, model):
     machine = new_host(environment={"RISU_LOAD_LIMIT_SECONDS": "4"})
@@ -38,6 +43,7 @@ def test_a_shortened_load_limit_is_obeyed(new_host, client_key, engine, stand_in
     ended = clock(machine.container)
 
     assert code == 1, out + err
+    assert _LOAD_GIVE_UP[engine] in out + err, out + err
     (started,) = [e["time"] for e in events(machine.container, stand_in) if e["event"] == "started"]
     assert 4 - _EVENT_EARLY <= ended - started <= 4 + _LOAD_LATE, ended - started
 

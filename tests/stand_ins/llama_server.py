@@ -10,7 +10,9 @@ from standin import option, record, serve  # noqa: E402
 FLAGS = "--api-key-file --alias --parallel --model --host --port --ctx-size --n-gpu-layers --list-devices"
 
 args = sys.argv[1:]
-if "--help" in args:
+if "--version" in args:
+    print("version: stand-in")
+elif "--help" in args:
     print(FLAGS)
 elif "--list-devices" in args:
     print("CUDA0: Stand-in GPU")
