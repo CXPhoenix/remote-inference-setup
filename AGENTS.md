@@ -218,9 +218,9 @@ Only while `tests/test_init_project.py` exists, also run
 removes that template-only test; a product establishes its own test commands.
 These checks verify template plumbing, not product behavior.
 
-No product build tooling exists yet. The walking skeleton establishes
-the toolchain; fill this section in when it lands, and keep it to the commands an agent cannot
-discover from `package.json`, `Makefile`, or `--help`.
+Product: `uv sync`, then `uv run pytest` (needs Docker running; the tests start throw-away sshd
+containers and fail, not skip, without it). Coverage: `uv run pytest --cov=risu
+--cov-report=term-missing`. The CLI is `uv run risu`.
 
 ## Reference
 

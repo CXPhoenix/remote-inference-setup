@@ -1,2 +1,5 @@
 # Keep template text and recorded upstream checksums stable across checkouts.
 * text=auto eol=lf
+
+# 遠端腳本以 LF 傳給 Remote Host 上的 bash。
+*.sh text eol=lf

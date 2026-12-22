@@ -26,3 +26,8 @@ harness_agile/data/template.json
 
 # CodeGraph's local index; each machine rebuilds it.
 /.codegraph/
+
+# pytest 與 coverage 的本機產物。
+.pytest_cache/
+.coverage
+htmlcov/
