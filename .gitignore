@@ -33,4 +33,5 @@ harness_agile/data/template.json
 # pytest 與 coverage 的本機產物。
 .pytest_cache/
 .coverage
+.coverage.*
 htmlcov/

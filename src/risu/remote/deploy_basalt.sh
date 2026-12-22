@@ -7,6 +7,7 @@
 #   MODEL_NAME（API 的模型名稱） CTX_SIZE（max-context）
 #   PUBLIC_PORT（Gateway，預設 18081） PRIVATE_PORT（Basalt，只綁 loopback，預設 18080）
 #   BASALT_HOME（已安裝的 Basalt 資料夾；留白則尋找，找不到就下載釘住版本的官方 release）
+#   RISU_*_SECONDS（時間限制，見下方）；診斷用的 limits 動作只印出這些秒數
 # Gateway 是 Caddy：它完整比對 Bearer Key、限制方法與路徑，再轉給只綁 loopback 的 Basalt。
 # v0.1.0 只支援 x86_64。
 # 成功的 deploy／switch，stdout 的最後一行就是 API Key。
@@ -52,9 +53,21 @@ say() { printf '%s\n' "$*" >&2; }
 fail() { printf '[ERROR] %s\n' "$*" >&2; exit 1; }
 
 case "$ACTION" in
-  deploy|switch|status|verify|restart|stop) [[ $# -le 1 ]] || fail '此動作不接受額外參數。' ;;
+  deploy|switch|status|verify|restart|stop|limits) [[ $# -le 1 ]] || fail '此動作不接受額外參數。' ;;
   *) fail '用法：[deploy|switch|status|verify|restart|stop]' ;;
 esac
+# 時間限制（秒）。limit_or <值> <預設>：只接受 1 到 999999；其他（含空字串）一律用預設值，不另外拒絕。
+limit_or() { if [[ "$1" =~ ^[1-9][0-9]{0,5}$ ]]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
+LOAD_LIMIT="$(limit_or "${RISU_LOAD_LIMIT_SECONDS:-}" 1800)"
+REPLY_LIMIT="$(limit_or "${RISU_REPLY_LIMIT_SECONDS:-}" 300)"
+ENGINE_GRACE="$(limit_or "${RISU_ENGINE_GRACE_SECONDS:-}" 60)"
+GATEWAY_GRACE="$(limit_or "${RISU_GATEWAY_GRACE_SECONDS:-}" 45)"
+# limits 只讀環境變數並印出結果：不需要 Deployment，也不寫任何檔案。
+if [[ "$ACTION" == limits ]]; then
+  printf '%s\n' "RISU_LOAD_LIMIT_SECONDS=$LOAD_LIMIT" "RISU_REPLY_LIMIT_SECONDS=$REPLY_LIMIT" \
+    "RISU_ENGINE_GRACE_SECONDS=$ENGINE_GRACE" "RISU_GATEWAY_GRACE_SECONDS=$GATEWAY_GRACE"
+  exit 0
+fi
 [[ "$EUID" -eq 0 ]] || fail '請以 root 執行。'
 [[ "$(uname -s)" == Linux ]] || fail '僅支援 Linux。'
 [[ "$(uname -m)" == x86_64 ]] || fail 'RISU v0.1.0 僅支援 x86_64。'
@@ -72,35 +85,78 @@ saved() { [[ -s "$SAVED" ]] && sed -n "s/^$1=//p" "$SAVED" | head -n 1 || true; 
 S_HOME="$(saved BASALT_HOME)"; S_MODEL="$(saved MODEL)"; S_NAME="$(saved NAME)"
 S_CTX="$(saved CTX)"; S_PORT="$(saved PORT)"; S_PRIVATE="$(saved PRIVATE)"
 
-# running_pid <pidfile> <程式名稱>：只承認本腳本啟動、而且仍是該程式的 PID。
-running_pid() {
-  local pid
-  [[ -s "$1" ]] || return 1
-  pid="$(cat "$1")"
-  [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null \
-    && grep -qa "$2" "/proc/$pid/cmdline" 2>/dev/null && printf '%s' "$pid"
+# 讀不到一個仍然存在的程序的狀態是錯誤，不等於它已經結束。
+unreadable() { fail "讀不到程序 $1 的狀態；服務可能仍在執行，紀錄已保留。"; }
+
+# recorded_pid <pidfile>：非空的一般檔案、內容是正整數時才有效，放進 RECORDED_PID；其他都當成沒有紀錄。
+# $(cat) 去掉結尾的換行，所以紀錄後面的空行不影響。
+recorded_pid() {
+  RECORDED_PID=''
+  [[ -f "$1" && -s "$1" ]] || return 1
+  # 內容有 NUL 時，做命令替換的 shell 會印警告，所以導向包在指定式外面。
+  { RECORDED_PID=$(cat "$1"); } 2>/dev/null
+  [[ "$RECORDED_PID" =~ ^[1-9][0-9]*$ ]] || { RECORDED_PID=''; return 1; }
 }
 
+# running_pid <pidfile> <程式名稱>：只承認本腳本啟動、而且仍是該程式的 PID，放進 RUNNING_PID。
+running_pid() {
+  local rc=0
+  RUNNING_PID=''
+  recorded_pid "$1" || return 1
+  RUNNING_PID=$RECORDED_PID
+  kill -0 "$RUNNING_PID" 2>/dev/null || return 1
+  # grep：0 是相符，1 是不符，2 以上是讀不到。
+  grep -qa -- "$2" "/proc/$RUNNING_PID/cmdline" 2>/dev/null || rc=$?
+  (( rc > 1 )) || return "$rc"
+  kill -0 "$RUNNING_PID" 2>/dev/null && unreadable "$RUNNING_PID"
+  return 1
+}
+
+# process_start <pid>：把程序的啟動時間放進 PROCESS_START；程序已經結束時回傳 1。
+# Z、X 只表示主執行緒結束；還有其他執行緒時，port 與記憶體尚未釋放，不算結束。
+process_start() {
+  local -a lines fields
+  local stat
+  if ! mapfile -t lines 2>/dev/null < "/proc/$1/stat" || (( ${#lines[@]} == 0 )); then
+    kill -0 "$1" 2>/dev/null && unreadable "$1"
+    return 1
+  fi
+  # 程式名稱可能含空白、括號與換行：併成一行，取最後一個 ") " 之後的欄位（全是狀態字母與數字）。
+  stat="${lines[*]}"
+  fields=(${stat##*\) })
+  # fields[0] 是狀態，fields[17] 是執行緒數，fields[19] 是啟動時間。
+  [[ "${fields[0]}" == [ZXx] ]] && (( fields[17] <= 1 )) && return 1
+  PROCESS_START="${fields[19]}"
+}
+
+# same_process <pid> <啟動時間>：PID 會被重複使用，兩者都相同才是同一個程序。
+same_process() { process_start "$1" && [[ "$PROCESS_START" == "$2" ]]; }
+
+# stop_one <pidfile> <程式名稱> <寬限秒數>：送 SIGTERM，寬限時間過後仍在就 SIGKILL。
 stop_one() {
-  local pid i
-  pid="$(running_pid "$1" "$2")" || { rm -f "$1"; return 0; }
-  kill "$pid" 2>/dev/null || true
-  for i in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
-  kill -0 "$pid" 2>/dev/null && kill -KILL "$pid" 2>/dev/null || true
-  rm -f "$1"
+  local pid start left
+  if running_pid "$1" "$2" && pid=$RUNNING_PID && process_start "$pid"; then
+    start=$PROCESS_START
+    kill "$pid" 2>/dev/null || true
+    # 每輪至少 0.5 秒，所以寬限時間不會縮短。
+    for (( left = $3 * 2; left > 0; left-- )); do same_process "$pid" "$start" || break; sleep 0.5; done
+    if same_process "$pid" "$start"; then kill -KILL "$pid" 2>/dev/null || true; fi
+  fi
+  # pidfile 在這期間改記了別的 PID（有人寫了新的有效紀錄）就保留，否則刪除。
+  recorded_pid "$1" && [[ "$RECORDED_PID" != "$RUNNING_PID" ]] || rm -f "$1"
 }
 
 stop_server() {
-  stop_one "$CADDY_PIDFILE" caddy
-  stop_one "$PIDFILE" basalt
+  stop_one "$CADDY_PIDFILE" caddy "$GATEWAY_GRACE"
+  stop_one "$PIDFILE" basalt "$ENGINE_GRACE"
 }
 
-# 直接問 loopback 上的 Basalt，不經 Gateway（Gateway 不轉送 /health）。
-health() { curl -fsS --max-time 5 -H "Authorization: Bearer $(cat "$KEY")" "http://127.0.0.1:$1/health" 2>/dev/null; }
+# 直接問 loopback 上的 Basalt，不經 Gateway（Gateway 不轉送 /health）。/health 不需要 Key。
+health() { curl -q -fsS --max-time 5 "http://127.0.0.1:$1/health" 2>/dev/null; }
 
 if [[ "$ACTION" == status ]]; then
-  if pid="$(running_pid "$PIDFILE" basalt)"; then say "basalt: running PID $pid"; else say 'basalt: stopped'; fi
-  if pid="$(running_pid "$CADDY_PIDFILE" caddy)"; then say "caddy: running PID $pid"; else say 'caddy: stopped'; fi
+  if running_pid "$PIDFILE" basalt; then say "basalt: running PID $RUNNING_PID"; else say 'basalt: stopped'; fi
+  if running_pid "$CADDY_PIDFILE" caddy; then say "caddy: running PID $RUNNING_PID"; else say 'caddy: stopped'; fi
   say "模型：${S_NAME:-尚未部署}"
   say "推論引擎：basalt（$S_HOME）"
   say "Gateway：caddy；公開 Port：${S_PORT}；Backend：${S_PRIVATE}"
@@ -115,7 +171,7 @@ fi
 verify() {
   local port="$1" name="$2" body reply
   body="{\"model\":\"$name\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the word ready.\"}],\"max_tokens\":32,\"reasoning_effort\":\"none\"}"
-  reply="$(curl -fsS --max-time 300 "http://127.0.0.1:$port/v1/chat/completions" \
+  reply="$(curl -fsS --max-time "$REPLY_LIMIT" "http://127.0.0.1:$port/v1/chat/completions" \
     -H 'Content-Type: application/json' -H "Authorization: Bearer $(cat "$KEY")" -d "$body")" \
     || fail '驗證失敗：/v1/chat/completions 沒有成功回應。請看 '"$LOG"
   [[ "$reply" == *'"choices"'* ]] || fail "驗證失敗：回應不含 choices：${reply:0:300}"
@@ -125,8 +181,8 @@ verify() {
 }
 
 if [[ "$ACTION" == verify ]]; then
-  running_pid "$PIDFILE" basalt >/dev/null || fail 'basalt 沒有在執行。請先 deploy 或 restart。'
-  running_pid "$CADDY_PIDFILE" caddy >/dev/null || fail 'Gateway（caddy）沒有在執行。請先 deploy 或 restart。'
+  running_pid "$PIDFILE" basalt || fail 'basalt 沒有在執行。請先 deploy 或 restart。'
+  running_pid "$CADDY_PIDFILE" caddy || fail 'Gateway（caddy）沒有在執行。請先 deploy 或 restart。'
   verify "$S_PORT" "$S_NAME"
   exit 0
 fi
@@ -170,6 +226,7 @@ say "Basalt：$HOME_DIR"
 # fetch <網址> <sha256> <存放路徑>：已存在且雜湊相符就不重抓；雜湊不符一律拒絕。
 fetch() {
   if ! printf '%s  %s\n' "$2" "$3" | sha256sum -c --status 2>/dev/null; then
+    if [[ -e "$3" ]]; then say "快取檔的 SHA-256 不符，重新下載：$3"; fi
     curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o "$3.part" "$1"
     printf '%s  %s\n' "$2" "$3.part" | sha256sum -c --status || { rm -f "$3.part"; fail "SHA-256 不符：$1"; }
     mv -f "$3.part" "$3"
@@ -226,11 +283,9 @@ export LD_LIBRARY_PATH="$CUBLAS_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 CADDY="$APP/bin/caddy-$CADDY_VERSION"
 if [[ ! -x "$CADDY" ]]; then
   archive="caddy_${CADDY_VERSION}_linux_amd64.tar.gz"
-  say "下載 Caddy $CADDY_VERSION 並比對已查核 SHA-256…"
-  curl -fL --retry 3 -o "$APP/cache/$archive" \
-    "https://github.com/caddyserver/caddy/releases/download/v$CADDY_VERSION/$archive"
-  printf '%s  %s\n' "$CADDY_SHA256_AMD64" "$APP/cache/$archive" | sha256sum -c - >&2 \
-    || { rm -f "$APP/cache/$archive"; fail 'Caddy SHA-256 不符，拒絕執行下載內容。'; }
+  say "準備 Caddy $CADDY_VERSION 並比對已查核 SHA-256…"
+  fetch "https://github.com/caddyserver/caddy/releases/download/v$CADDY_VERSION/$archive" \
+    "$CADDY_SHA256_AMD64" "$APP/cache/$archive"
   tar -xzf "$APP/cache/$archive" -C "$APP/cache" caddy
   install -m 700 "$APP/cache/caddy" "$CADDY"
   rm -f "$APP/cache/caddy" "$APP/cache/$archive"
@@ -357,22 +412,31 @@ say "啟動 basalt serve（loopback port $PRIVATE，模型 $NAME）…"
 echo $! > "$PIDFILE"
 
 loaded=0
-for i in $(seq 1 360); do
-  running_pid "$PIDFILE" basalt >/dev/null || { tail -n 30 "$LOG" >&2 || true; fail 'basalt 啟動後隨即結束；上面是記錄檔的最後幾行。'; }
-  if reply="$(health "$PRIVATE")" && [[ "$reply" =~ \"loaded\"[[:space:]]*:[[:space:]]*true ]]; then loaded=1; break; fi
-  (( i % 12 == 0 )) && say "仍在載入模型…（已等 $((i * 5)) 秒）"
-  sleep 5
+waited=0
+reported=0
+# waited 是自己數的秒數：每輪 sleep 1 秒；health 用滿它的 5 秒上限（curl 的 exit status 28）再加 5。
+while (( waited <= LOAD_LIMIT )); do
+  # 每次檢查前先等 1 秒。
+  sleep 1
+  waited=$((waited + 1))
+  running_pid "$PIDFILE" basalt || { tail -n 30 "$LOG" >&2 || true; fail 'basalt 啟動後隨即結束；上面是記錄檔的最後幾行。'; }
+  health_status=0
+  reply="$(health "$PRIVATE")" || health_status=$?
+  if (( health_status == 0 )) && [[ "$reply" =~ \"loaded\"[[:space:]]*:[[:space:]]*true ]]; then loaded=1; break; fi
+  if (( health_status == 28 )); then waited=$((waited + 5)); fi
+  if (( waited - reported >= 60 )); then say "仍在載入模型…（已等 $waited 秒）"; reported=$waited; fi
 done
-(( loaded )) || fail "等了 30 分鐘模型仍未載入完成。請看 $LOG"
+(( loaded )) || fail "等了 $LOAD_LIMIT 秒模型仍未載入完成。請看 $LOG"
 
 say "啟動 Gateway（caddy，port $PORT）…"
 ( exec setsid nohup "$CADDY" run --config "$CADDYFILE" --adapter caddyfile ) >> "$CADDY_LOG" 2>&1 < /dev/null 9>&- &
 echo $! > "$CADDY_PIDFILE"
 for i in $(seq 1 40); do
+  # 每次檢查前先等 0.5 秒。
+  sleep 0.5
   code="$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/v1/models" 2>/dev/null || true)"
   [[ "$code" == 401 ]] && break
-  running_pid "$CADDY_PIDFILE" caddy >/dev/null || { tail -n 20 "$CADDY_LOG" >&2 || true; fail 'caddy 啟動後隨即結束；上面是記錄檔的最後幾行。'; }
-  sleep 0.5
+  running_pid "$CADDY_PIDFILE" caddy || { tail -n 20 "$CADDY_LOG" >&2 || true; fail 'caddy 啟動後隨即結束；上面是記錄檔的最後幾行。'; }
 done
 [[ "$code" == 401 ]] || fail "Gateway 沒有就緒（未帶 Key 的請求得到 $code，應為 401）。請看 $CADDY_LOG"
 verify "$PORT" "$NAME"

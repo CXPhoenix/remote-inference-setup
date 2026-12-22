@@ -49,10 +49,44 @@ ACTION="${1:-deploy}"
 VALUE="${2:-}"
 APP=/workspace/student-llm
 case "$ACTION" in
-  deploy|switch|restart|status|stop|verify) [[ $# -le 1 ]] || { echo '此動作不接受額外參數。' >&2; exit 2; } ;;
+  deploy|switch|restart|status|stop|verify|limits) [[ $# -le 1 ]] || { echo '此動作不接受額外參數。' >&2; exit 2; } ;;
   key|rotate-key|add-students) [[ $# -eq 2 ]] || { echo 'key/rotate-key 需代號；add-students 需人數（教師版）。' >&2; exit 2; } ;;
   *) echo '用法：[deploy|switch|restart|status|stop|verify]；教師另有 key/rotate-key ID、add-students N。' >&2; exit 2 ;;
 esac
+# 可由 RISU_*_SECONDS 指定的時間限制（秒）只有這一份定義：limits 動作直接執行它，manager.py 匯入它
+# （service.sh 啟動 manager.py 時不經過本腳本的開頭）。
+# 用單引號字串：TMPDIR 指定之前不用需要暫存檔的寫法。Python 的部分只用雙引號。
+LIMITS_PY='import os
+import re
+
+DEFAULTS = {
+    "RISU_LOAD_LIMIT_SECONDS": 900,
+    "RISU_REPLY_LIMIT_SECONDS": 300,
+    "RISU_ENGINE_GRACE_SECONDS": 45,
+    "RISU_GATEWAY_GRACE_SECONDS": 45,
+    "RISU_VLLM_WORKER_GRACE_SECONDS": 20,
+}
+
+
+def given(name):
+    """環境變數裡可用的值；只接受 1 到 999999，其他（含空字串）是 None。"""
+    value = os.environ.get(name, "")
+    return int(value) if re.fullmatch(r"[1-9][0-9]{0,5}", value) else None
+
+
+def limit(name):
+    # 不可用的值一律用預設值，不另外拒絕。
+    return given(name) or DEFAULTS[name]
+
+
+if __name__ == "__main__":
+    for name in DEFAULTS:
+        print(f"{name}={limit(name)}")'
+# limits 只讀環境變數並印出結果：不需要 Deployment，也不寫任何檔案。
+if [[ "$ACTION" == limits ]]; then
+  python3 -IB -c "$LIMITS_PY"
+  exit
+fi
 [[ "$EUID" -eq 0 ]] || { echo '請在 Linux 伺服器的 root Bash 執行，不是在 Windows PowerShell。' >&2; exit 1; }
 [[ "$(uname -s)" == Linux ]] || { echo '僅支援 Linux AMD64／ARM64 與 NVIDIA CUDA；Apple Silicon 請用 deploy_mlx.sh。' >&2; exit 1; }
 case "$(uname -m)" in x86_64) ACTUAL_CPU_ARCH=amd64 ;; aarch64) ACTUAL_CPU_ARCH=arm64 ;; *) echo '僅支援 Linux AMD64 / ARM64。' >&2; exit 1 ;; esac
@@ -417,6 +451,9 @@ if __name__ == "__main__":
 CANTUS_NGINX_AUDIT_PY
 chmod 700 "$APP/scripts/nginx-audit.py.tmp"
 mv -f "$APP/scripts/nginx-audit.py.tmp" "$APP/scripts/nginx-audit.py"
+printf '%s\n' "$LIMITS_PY" > "$APP/limits.py.tmp"
+chmod 700 "$APP/limits.py.tmp"
+mv -f "$APP/limits.py.tmp" "$APP/limits.py"
 cat > "$APP/manager.py.tmp" <<'CANTUS_MANAGER_PY'
 """Local teacher classroom lifecycle manager; no request rate limiting."""
 import argparse
@@ -441,6 +478,10 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
+# 主機設了 PYTHONSAFEPATH 時，直譯器不會自動加入腳本所在的資料夾。
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import limits  # 同一個資料夾的時間限制，由部署腳本寫出
+
 CLASSROOM = False
 APP = Path('/workspace/student-llm')
 MODELS = Path('/workspace/models')
@@ -454,7 +495,7 @@ BACKEND, GATEWAY = 18080, 18081
 
 
 
-STOP_TIMEOUT = 45
+GATEWAY_STOP_TIMEOUT = limits.limit('RISU_GATEWAY_GRACE_SECONDS')
 
 
 def say(message):
@@ -752,7 +793,7 @@ def supervise_vllm(cmd):
     while not stopping and server.poll() is None:
         time.sleep(.1)
     # Reap all adopted children, including workers that started a new session.
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + limits.limit('RISU_VLLM_WORKER_GRACE_SECONDS')
     signalled = set()
     while True:
         try:
@@ -787,12 +828,17 @@ def spawn(kind, cmd, environment=None):
     write_json(APP / f'run/{kind}.json', {'pid': process.pid, 'identity': identity})
 
 
+def is_engine(kind):
+    return kind in ('llama', 'vllm')
+
+
 def stop(kind):
     data = owned(kind)
     if not data:
         return
     os.kill(data['pid'], signal.SIGTERM)
-    deadline = time.monotonic() + STOP_TIMEOUT
+    grace = limits.limit('RISU_ENGINE_GRACE_SECONDS') if is_engine(kind) else GATEWAY_STOP_TIMEOUT
+    deadline = time.monotonic() + grace
     while owned(kind):
         if time.monotonic() > deadline:
             raise RuntimeError(f'{kind} 尚未結束；未強制 kill，請查看日誌。')
@@ -818,7 +864,7 @@ def request(port, route, key=None, payload=None, timeout=10):
 
 def wait_for(kind, port, route, wanted, key=None):
     started = time.monotonic()
-    timeout_seconds = 900 if kind in ('llama', 'vllm') else 20
+    timeout_seconds = limits.limit('RISU_LOAD_LIMIT_SECONDS') if is_engine(kind) else 20
     deadline = started + timeout_seconds
     url = f'http://127.0.0.1:{port}{route}'
     report_path = APP / 'logs/startup-check.json'
@@ -857,7 +903,7 @@ def wait_for(kind, port, route, wanted, key=None):
         time.sleep(2)
     save_failure('timeout')
     observed = f'HTTP {last_status}' if last_status is not None else (last_error or '尚無回應')
-    if kind in ('llama', 'vllm'):
+    if is_engine(kind):
         hint = f'請由 {kind} 日誌確認模型載入、context 與記憶體狀態。'
     else:
         hint = '請由代理日誌確認監聽介面、Port、站台 Host 比對與路由；此錯誤不是模型記憶體不足的判定。'
@@ -962,7 +1008,8 @@ def verify(conf, rows, revoked=None):
         if request(GATEWAY, route, teacher_key)[0] != 404:
             raise RuntimeError(f'{route} 未依預期封鎖。')
     say(f'已驗證 {len(rows)} 把金鑰與公開路由，執行一次短推論……')
-    status, raw = request(GATEWAY, '/v1/chat/completions', teacher_key, payload, timeout=300)
+    status, raw = request(GATEWAY, '/v1/chat/completions', teacher_key, payload,
+                          timeout=limits.limit('RISU_REPLY_LIMIT_SECONDS'))
     try:
         data = json.loads(raw)
     except (ValueError, UnicodeDecodeError):
@@ -1165,9 +1212,11 @@ def runtime_config(conf, use_overrides=False):
 
 
 def activate_runtime(conf):
-    global BACKEND, GATEWAY, STOP_TIMEOUT
+    global BACKEND, GATEWAY, GATEWAY_STOP_TIMEOUT
     BACKEND, GATEWAY = conf['private_port'], conf['public_port']
-    STOP_TIMEOUT = max(45, conf['shutdown_grace'] + 15)
+    # 指定的寬限時間照用；沒有指定時取預設值，且至少比 Gateway 自己的 shutdown_grace 多 15 秒。
+    GATEWAY_STOP_TIMEOUT = limits.given('RISU_GATEWAY_GRACE_SECONDS') or max(
+        limits.DEFAULTS['RISU_GATEWAY_GRACE_SECONDS'], conf['shutdown_grace'] + 15)
 
 
 def live_gateways():
@@ -1936,10 +1985,11 @@ def verify_stream(conf, key):
     req = Request(f'http://127.0.0.1:{GATEWAY}/v1/chat/completions',
                   data=json.dumps(payload).encode(), headers=headers)
     saw_data, saw_done = False, False
-    with HTTP.open(req, timeout=300) as response:
+    reply_limit = limits.limit('RISU_REPLY_LIMIT_SECONDS')
+    with HTTP.open(req, timeout=reply_limit) as response:
         if response.status != 200 or 'text/event-stream' not in response.headers.get('Content-Type', '').lower():
             raise RuntimeError('SSE 回應狀態或 Content-Type 不正確。')
-        deadline = time.monotonic() + 300
+        deadline = time.monotonic() + reply_limit
         for raw in response:
             if time.monotonic() > deadline:
                 raise RuntimeError('SSE 測試超時。')
