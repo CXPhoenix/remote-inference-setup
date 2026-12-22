@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from contextlib import contextmanager
 
 ENGINE_PORT, GATEWAY_PORT = 18080, 18081
 
@@ -93,6 +94,9 @@ def send_signal(container: str, pid: int, name: str) -> None:
 _WAIT_PROCESS = """
 import sys, time
 pid, event = sys.argv[1:]
+if event == "term":
+    # 之後才可以送訊號：這裡開始已經在看。
+    print("ready", flush=True)
 while True:
     try:
         with open(f"/proc/{pid}/status") as file:
@@ -109,9 +113,22 @@ print(time.monotonic())
 """
 
 
-def wait_for_sigterm(container: str, pid: int) -> float:
-    """暫停中的程序收到 SIGTERM（或已經結束）時的時間。"""
-    return float(in_host(container, "python3", "-c", _WAIT_PROCESS, str(pid), "term"))
+@contextmanager
+def watching_sigterm(container: str, pid: int):
+    """看著暫停中的程序收到 SIGTERM。進入時觀察者已經就緒，之後才執行會送訊號的指令。
+
+    給出的函式回傳看到 SIGTERM（或程序已經結束）時的時間。
+    """
+    # 容器裡的 timeout 讓觀察者一定會結束，讀它的輸出也就不會一直等。
+    command = ["docker", "exec", container, "timeout", "90", "python3", "-c", _WAIT_PROCESS, str(pid), "term"]
+    watcher = subprocess.Popen(command, stdout=subprocess.PIPE)
+    try:
+        assert watcher.stdout.readline() == b"ready\n", "觀察者沒有就緒"
+        yield lambda: float(watcher.communicate(timeout=100)[0])
+    finally:
+        watcher.kill()
+        watcher.wait(10)
+        watcher.stdout.close()
 
 
 def wait_until_gone(container: str, pid: int) -> float:

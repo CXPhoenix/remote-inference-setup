@@ -83,7 +83,7 @@ asked = [e["time"] for e in events(container, "basalt") if e["event"] == "chat" 
 clear_behaviour(container, "reply-delay")
 ```
 
-停不下來的程序用 `pids_named()`、`send_signal(..., "STOP")`、`wait_for_sigterm()`、`wait_until_gone()`。指令放在 `try`，`finally` 裡呼叫 `run.kill()` 並送 `CONT`，斷言失敗才不會留下卡住的指令。
+停不下來的程序用 `pids_named()`、`send_signal(..., "STOP")`、`watching_sigterm()`、`wait_until_gone()`。`watching_sigterm()` 的觀察者就緒後才啟動指令；指令放在 `try`，`finally` 裡呼叫 `run.kill()` 並送 `CONT`，斷言失敗才不會留下卡住的指令。
 
 ### 增加一種失敗模式
 

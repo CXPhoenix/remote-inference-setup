@@ -4,6 +4,7 @@
 只能在實機上驗證。
 """
 
+import re
 import socket
 import time
 import urllib.error
@@ -138,3 +139,34 @@ def test_stop_waits_until_an_engine_that_is_still_ending_has_ended(new_host, cli
     (ending,) = [e["time"] for e in events(machine.container, "basalt") if e["event"] == "ending"]
     assert 4 <= ended - ending < 30, ended - ending
     assert ENGINE_PORT not in listening_ports(machine.container)
+
+
+_ENGINE_PIDFILE = "/workspace/basalt-llm/run/basalt.pid"
+
+
+def test_an_unusable_process_record_never_reaches_another_process(new_host, client_key):
+    machine = new_host(environment={"RISU_ENGINE_GRACE_SECONDS": "3"})
+    name, host = machine.container, ssh_options(machine, client_key)
+    code, out, err = risu("deploy", *host, "--engine", "basalt", "--model-path", "/models/local.basalt")
+    assert code == 0, out + err
+    code, out, err = risu("stop", *host)
+    assert code == 0, out + err
+
+    # 不是 RISU 啟動的程序，參數裡有 basalt；收到 SIGTERM 會記下來，不結束。
+    other = int(in_host(name, "sh", "-c", """
+        bash -c 'trap "echo TERM >> /tmp/other.log" TERM; while :; do sleep 0.2; done' basalt >/dev/null 2>&1 &
+        echo $!
+    """))
+    for record in (f"{other}\n{other}\n", "0\n", ""):
+        in_host(name, "sh", "-c", 'printf %s "$1" > "$2"', "sh", record, _ENGINE_PIDFILE)
+
+        code, out, err = risu("status", *host)
+        assert code == 0, (record, out + err)
+        assert re.search(r"^basalt: stopped\b", out + err, re.MULTILINE), (record, out + err)
+
+        code, out, err = risu("stop", *host)
+        assert code == 0, (record, out + err)
+        assert b"basalt.pid" not in in_host(name, "ls", "/workspace/basalt-llm/run"), record
+        # 沒有收到訊號，而且還在執行。
+        state = in_host(name, "sh", "-c", 'cat /tmp/other.log 2>/dev/null; kill -0 "$1" && echo alive', "sh", str(other))
+        assert state == b"alive\n", (record, state)

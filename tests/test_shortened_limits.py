@@ -4,13 +4,13 @@ import pytest
 
 from probes import (
     ENGINE_PORT, GATEWAY_PORT, clear_behaviour, clock, events, listening_ports, pids_named, send_signal,
-    set_behaviour, wait_for_sigterm, wait_until_gone,
+    set_behaviour, wait_until_gone, watching_sigterm,
 )
 from risu_cli import risu, start_risu, ssh_options
 
 # 斷言範圍的容許誤差（秒）。「早」是起點比限制實際起算晚一點；「晚」是指令收尾與排程的延遲。
 _EVENT_EARLY = 0.5  # 起點是替身記下的事件
-# 起點是輪詢看到的 SIGTERM。比實際送出晚（輪詢間隔，或觀察用的 docker exec 在 SIGTERM 之後才啟動）時，量到的值偏短。
+# 起點是輪詢看到的 SIGTERM。觀察者在 stop 之前就在看，看到的時間最多比送出晚一個輪詢間隔，量到的值偏短。
 _SIGNAL_EARLY = 0.5
 _LOAD_LATE = 12
 _REPLY_LATEST = 9  # 回覆限制 4 秒的總上限，要低於沒有指定時的 10 秒請求逾時
@@ -70,16 +70,17 @@ def _stop_while_paused(container: str, host: list[str], pid: int, until_gone: bo
     until_gone 為真時量到該程序結束（腳本在寬限後 SIGKILL 時用），否則量到指令結束。
     """
     send_signal(container, pid, "STOP")
-    run = start_risu("stop", *host)
-    try:
-        asked = wait_for_sigterm(container, pid)
-        ended = wait_until_gone(container, pid) if until_gone else None
-        # 不斷言 exit status：停不下來時 stop 的結果由 T-0008 改定。
-        run.wait(60)
-        return (ended if until_gone else clock(container)) - asked
-    finally:
-        run.kill()
-        send_signal(container, pid, "CONT")
+    with watching_sigterm(container, pid) as sigterm_time:
+        run = start_risu("stop", *host)
+        try:
+            asked = sigterm_time()
+            ended = wait_until_gone(container, pid) if until_gone else None
+            # 不斷言 exit status：停不下來時 stop 的結果由 T-0008 改定。
+            run.wait(60)
+            return (ended if until_gone else clock(container)) - asked
+        finally:
+            run.kill()
+            send_signal(container, pid, "CONT")
 
 
 @_BOTH_SCRIPTS
@@ -99,18 +100,21 @@ def test_shortened_reply_limit_and_grace_periods_are_obeyed(new_host, client_key
         # 這支腳本的 verify 接著送一個串流請求，它也照回覆限制。
         _verify_gives_up(container, host, stand_in, "stream-delay", streaming=True)
 
+    # Basalt 的腳本在寬限後 SIGKILL，量到程序結束；另一支不 kill，量到指令結束。
+    until_gone = engine == "basalt"
+
     # 停不下來的引擎：從 SIGTERM 送達起，等它的寬限時間。
     (engine_pid,) = pids_named(container, stand_in)
-    elapsed = _stop_while_paused(container, host, engine_pid)
+    elapsed = _stop_while_paused(container, host, engine_pid, until_gone)
     assert 10 - _SIGNAL_EARLY <= elapsed < 10 + _ENGINE_LATE, elapsed
     wait_until_gone(container, engine_pid)
 
     code, out, err = risu("restart", *host)
     assert code == 0, out + err
 
-    # 停不下來的 Gateway。Basalt 的腳本在寬限後 SIGKILL，量到程序結束；另一支不 kill，量到指令結束。
+    # 停不下來的 Gateway。
     (gateway_pid,) = pids_named(container, "caddy*")
-    elapsed = _stop_while_paused(container, host, gateway_pid, until_gone=engine == "basalt")
+    elapsed = _stop_while_paused(container, host, gateway_pid, until_gone)
     assert 3 - _SIGNAL_EARLY <= elapsed < 3 + _GATEWAY_LATE, elapsed
 
 
@@ -123,14 +127,15 @@ def test_stop_kills_a_stuck_vllm_worker_after_the_worker_grace(new_host, client_
 
     (worker,) = pids_named(container, "vllm")
     send_signal(container, worker, "STOP")
-    run = start_risu("stop", *host)
-    try:
-        asked = wait_for_sigterm(container, worker)
-        elapsed = wait_until_gone(container, worker) - asked
-        code, out, err = run.wait(60)
-    finally:
-        run.kill()
-        send_signal(container, worker, "CONT")
+    with watching_sigterm(container, worker) as sigterm_time:
+        run = start_risu("stop", *host)
+        try:
+            asked = sigterm_time()
+            elapsed = wait_until_gone(container, worker) - asked
+            code, out, err = run.wait(60)
+        finally:
+            run.kill()
+            send_signal(container, worker, "CONT")
 
     assert 4 - _SIGNAL_EARLY <= elapsed < 4 + _WORKER_LATE, elapsed
     assert code == 0, out + err

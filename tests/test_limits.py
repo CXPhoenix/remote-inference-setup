@@ -47,8 +47,7 @@ def test_limits_reports_the_default_values_and_leaves_no_file(host_a, script):
 
     assert _limits(host_a.container, script) == _DEFAULTS[script]
 
-    # bash 的 here-document 可能動到 /tmp 的時間，但不留下檔案。
-    assert _changes(host_a.container) - before <= {"C /tmp"}
+    assert _changes(host_a.container) == before
 
 
 @pytest.mark.parametrize("script", list(_DEFAULTS))

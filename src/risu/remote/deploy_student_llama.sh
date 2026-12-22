@@ -55,23 +55,23 @@ case "$ACTION" in
 esac
 # 可由 RISU_*_SECONDS 指定的時間限制（秒）只有這一份定義：limits 動作直接執行它，manager.py 匯入它
 # （service.sh 啟動 manager.py 時不經過本腳本的開頭）。
-read -r -d '' LIMITS_PY <<'CANTUS_LIMITS_PY' || true
-import os
+# 用單引號字串：TMPDIR 指定之前不用需要暫存檔的寫法。Python 的部分只用雙引號。
+LIMITS_PY='import os
 import re
 
 DEFAULTS = {
-    'RISU_LOAD_LIMIT_SECONDS': 900,
-    'RISU_REPLY_LIMIT_SECONDS': 300,
-    'RISU_ENGINE_GRACE_SECONDS': 45,
-    'RISU_GATEWAY_GRACE_SECONDS': 45,
-    'RISU_VLLM_WORKER_GRACE_SECONDS': 20,
+    "RISU_LOAD_LIMIT_SECONDS": 900,
+    "RISU_REPLY_LIMIT_SECONDS": 300,
+    "RISU_ENGINE_GRACE_SECONDS": 45,
+    "RISU_GATEWAY_GRACE_SECONDS": 45,
+    "RISU_VLLM_WORKER_GRACE_SECONDS": 20,
 }
 
 
 def given(name):
     """環境變數裡可用的值；只接受 1 到 999999，其他（含空字串）是 None。"""
-    value = os.environ.get(name, '')
-    return int(value) if re.fullmatch(r'[1-9][0-9]{0,5}', value) else None
+    value = os.environ.get(name, "")
+    return int(value) if re.fullmatch(r"[1-9][0-9]{0,5}", value) else None
 
 
 def limit(name):
@@ -79,10 +79,9 @@ def limit(name):
     return given(name) or DEFAULTS[name]
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     for name in DEFAULTS:
-        print(f'{name}={limit(name)}')
-CANTUS_LIMITS_PY
+        print(f"{name}={limit(name)}")'
 # limits 只讀環境變數並印出結果：不需要 Deployment，也不寫任何檔案。
 if [[ "$ACTION" == limits ]]; then
   python3 -IB -c "$LIMITS_PY"

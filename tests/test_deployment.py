@@ -1,5 +1,7 @@
 """三種 Inference Engine 的首次部署：真的 risu、sshd 與 Caddy，引擎與模型下載站是替身。"""
 
+import re
+
 import pytest
 
 from probes import ENGINE_PORT, GATEWAY_PORT, gateway_status, in_host, listening_ports, loaded_model
@@ -30,9 +32,8 @@ def test_first_deployment_serves_the_newer_revision_until_stopped(
 
     code, out, err = risu("status", *host)
     assert code == 0, out + err
-    # 同一行要同時指出引擎與 running：只有 Gateway 在執行時不算。
-    shown = (out + err).lower().splitlines()
-    assert any(process in line and "running" in line for line in shown), out + err
+    # 要引擎自己那一行的明確狀態：「not running」、「stopped」與只有 Gateway 在執行都不算。
+    assert re.search(rf"^{process}: running\b", out + err, re.MULTILINE), out + err
 
     code, out, err = risu("key", *host)
     assert code == 0, err

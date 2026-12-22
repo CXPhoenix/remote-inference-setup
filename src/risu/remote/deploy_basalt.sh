@@ -88,13 +88,21 @@ S_CTX="$(saved CTX)"; S_PORT="$(saved PORT)"; S_PRIVATE="$(saved PRIVATE)"
 # 讀不到一個仍然存在的程序的狀態是錯誤，不等於它已經結束。
 unreadable() { fail "讀不到程序 $1 的狀態；服務可能仍在執行，紀錄已保留。"; }
 
+# recorded_pid <pidfile>：紀錄只有一行、而且是正整數時才有效，放進 RECORDED_PID；其他都當成沒有紀錄。
+recorded_pid() {
+  local -a lines
+  RECORDED_PID=''
+  mapfile -t lines 2>/dev/null < "$1" && (( ${#lines[@]} == 1 )) && [[ "${lines[0]}" =~ ^[1-9][0-9]*$ ]] || return 1
+  RECORDED_PID=${lines[0]}
+}
+
 # running_pid <pidfile> <程式名稱>：只承認本腳本啟動、而且仍是該程式的 PID，放進 RUNNING_PID。
 running_pid() {
   local rc=0
   RUNNING_PID=''
-  [[ -s "$1" ]] || return 1
-  read -r RUNNING_PID 2>/dev/null < "$1" || true
-  [[ "$RUNNING_PID" =~ ^[0-9]+$ ]] && kill -0 "$RUNNING_PID" 2>/dev/null || return 1
+  recorded_pid "$1" || return 1
+  RUNNING_PID=$RECORDED_PID
+  kill -0 "$RUNNING_PID" 2>/dev/null || return 1
   # grep：0 是相符，1 是不符，2 以上是讀不到。
   grep -qa -- "$2" "/proc/$RUNNING_PID/cmdline" 2>/dev/null || rc=$?
   (( rc > 1 )) || return "$rc"
@@ -124,7 +132,7 @@ same_process() { process_start "$1" && [[ "$PROCESS_START" == "$2" ]]; }
 
 # stop_one <pidfile> <程式名稱> <寬限秒數>：送 SIGTERM，寬限時間過後仍在就 SIGKILL。
 stop_one() {
-  local pid start left recorded=''
+  local pid start left
   if running_pid "$1" "$2" && pid=$RUNNING_PID && process_start "$pid"; then
     start=$PROCESS_START
     kill "$pid" 2>/dev/null || true
@@ -132,9 +140,8 @@ stop_one() {
     for (( left = $3 * 2; left > 0; left-- )); do same_process "$pid" "$start" || break; sleep 0.5; done
     if same_process "$pid" "$start"; then kill -KILL "$pid" 2>/dev/null || true; fi
   fi
-  # pidfile 在這期間改記了別的 PID（有人寫了新的）就保留，否則刪除。
-  read -r recorded 2>/dev/null < "$1" || true
-  [[ "$recorded" != "$RUNNING_PID" ]] || rm -f "$1"
+  # pidfile 在這期間改記了別的 PID（有人寫了新的有效紀錄）就保留，否則刪除。
+  recorded_pid "$1" && [[ "$RECORDED_PID" != "$RUNNING_PID" ]] || rm -f "$1"
 }
 
 stop_server() {
