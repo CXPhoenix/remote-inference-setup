@@ -77,7 +77,7 @@ The user has not reviewed the plan personally and can reverse it.
 | 7 | CLI, container whose SSH environment sets the limits | A shortened limit is obeyed. Time is measured from the moment the container shows that the step was entered (engine started; stop signal pending at the paused process; stand-in received a chat request with the valid key) and must lie within a stated tolerance of the shortened value. The seam is the CLI on purpose, although the CLI does not offer the limits: it is the way later tickets shorten them. | Load, reply, Gateway grace and engine grace, for llama.cpp and Basalt | Ticket: limits are inputs | Gateway and engine grace have different values and are tested in separate `stop` runs; the load case has a container of its own and asserts nothing about what is left behind, which T-0014 and T-0015 define |
 | 8 | CLI, container | The same for the time a vLLM supervisor gives its child processes, which is separate code | vLLM, one test; the paused process is the supervisor's child | Ticket: grace periods are inputs | The value is fixed when the service starts, so it is set before `deploy`; the grace period of the parent is longer than the value under test |
 | 9 | CLI, container whose first process never collects ended processes | `stop` returns promptly there although the grace period is longer than before | Basalt, one test | none new (guards the new default) | The ended service counts as gone |
-| 10 | CLI, container with a damaged Caddy archive in the place of the cached one | A damaged archive is not installed. | Basalt, one test | none new (guards question 3) | `deploy` exits 1 and no Gateway executable is installed; public names do not resolve, so nothing replaces the archive |
+| 10 | CLI, container with a damaged Caddy archive in the place of the cached one | A damaged archive is not installed. | Basalt, one test | none new (guards proposal 3) | `deploy` exits 1 and no Gateway executable is installed; public names do not resolve, so nothing replaces the archive |
 
 Inputs of the remote scripts: `RISU_LOAD_LIMIT_SECONDS`, `RISU_REPLY_LIMIT_SECONDS`,
 `RISU_ENGINE_GRACE_SECONDS`, `RISU_GATEWAY_GRACE_SECONDS`, `RISU_VLLM_WORKER_GRACE_SECONDS`.
@@ -130,10 +130,64 @@ Proposals, all accepted:
    matches, as the other script does, so that the hash check stays under test without a download.
 4. The two stand-in behaviours above, because this is the first ticket that needs them.
 
-### 2026-12-23 — implementation done, coverage report
+### 2026-12-23 — implementation done
 
-Command: `uv run pytest --cov=risu --cov-report=term-missing`, run one test after the other on the working tree
-that the commit before this entry records. Exit status 0, `68 passed in 329.86s (0:05:29)`.
+Coverage run on the first complete version (commit 8b0d692): exit status 0, 68 passed in 5 min 29 s. The coverage
+report below replaces the first one, which described untested options as error messages.
+
+Differences from the approved plan, accepted by the master under the user's advance acceptance of 2026-12-22:
+
+- Basalt measures its limits with the time since boot. It waits one second before the first check while loading
+  and then checks every second; before, it checked every five seconds.
+- For llama.cpp and vLLM the engine's grace period is 45 seconds or the input. It no longer grows with
+  `SHUTDOWN_GRACE_SECONDS`, which the CLI does not set; the Gateway's still does.
+- The v0.1.0 fixture repeats a deployment that did not succeed, once, and reports that as a warning. No test of
+  the current scripts repeats anything.
+- Caddy is fetched like the other archives: HTTPS only, no curl configuration file, no progress bar.
+- A cached archive with a wrong hash is replaced only by a complete download with the right one.
+
+### 2026-12-23 — pytest-xdist
+
+Decided by the master under the user's advance acceptance of 2026-12-22: `pytest-xdist` joins the development
+dependencies, because the full run takes more than five minutes. It is not in the released package and not in
+the default options; at most `-n 4`; the final gate stays sequential. Several workers may build the shared image
+and fill an empty download cache at the same time; both were tried.
+
+### 2026-12-23 — review and security review
+
+Reviewed: `e0a6bc9..8b0d692`, by independent reviewers for standards, requirements and security, and one more
+for false positives. No high-severity finding, no confirmed vulnerability. Security report:
+[security-T-0001.md](../../.proj.specs/0001-trustworthy-deployments/review/security-T-0001.md).
+
+Decided by the master under the user's advance acceptance of 2026-12-22:
+
+| Finding | Decision |
+|---|---|
+| Basalt's `stop` and restart must wait until the process has really ended (S-01, N1, N2, N6) | Fixed. A process is identified by id and start time, and has ended when it is gone, or is a zombie with no other thread. New plan row 11 |
+| The test of a damaged archive could pass without reaching the hash check (S-02, A5) | Fixed |
+| The reply-limit test allowed more time than an unrelated default (S-03) | Fixed |
+| Coverage report wrong about untested options (A1); incomplete lists (A6, A10, A11, S-05, S-06, S-07, A21, A22) | Corrected in this file |
+| Reply limit of the streaming request had no test | Test added, with a third delay of the stand-in |
+| The health request while Basalt loads needs no key | It sends none any more; the source of Basalt v0.10.0 is named in the stand-in. The requests of `verify` belong to T-0003 |
+| Narrow time window, early check of Caddy, `PYTHONSAFEPATH`, folder modes, warning on repeat, missing assertions, unlisted scripts, message for a wrong hash, forwarding, key on stdin, `..` in the hub, names and duplicates (S-04, S-08, S-09, S-11 to S-13, S-15, N3, N5, N8, N9, N12, N13, A19, A24, B2, B3, B6, B7) | Fixed |
+| Wording (A3, A4, A7 to A9, A12 to A16, A18, A20, A23, S-10) | Corrected |
+| Approval by the master instead of the user (A2) | Unchanged: rests on the user's advance acceptance, recorded here |
+| References to later tickets (A17); a test asserts that a process is a zombie (A25) | Unchanged: no instructions in them; the assertion proves the precondition |
+| Shared constants and fixtures (B1, B5); parameters without a user yet (B4) | Unchanged: tidying waits for a second user; the parameters are part of the plan |
+| Key needed for `/v1/models` in the llama.cpp stand-in (S-14); package names (N13) | Checked against the pinned sources: correct |
+| Cached archive, upper bound of the limits, inherited environment, programs found by name (N4, N7, N10, N11) | Not defects |
+
+Added plan row, approved with these decisions:
+
+| # | Seam | Test intent | Scope | Acceptance criterion | Boundary conditions |
+|---|---|---|---|---|---|
+| 11 | CLI, container; the stand-in's main thread ends on the stop signal while another thread listens for four more seconds | `stop` returns only when the engine has really ended | Basalt, one test | none new (guards the first finding) | The port is closed when `stop` returns; `stop` took at least the four seconds |
+
+### 2026-12-23 — coverage report
+
+Command of the numbers below: `uv run pytest --cov=risu --cov-report=term-missing`, exit status 0, 72 passed in
+361.46s (0:06:01). `uv run pytest -n 4` with the same options, three times: exit status 0, 72 passed in 130.71s
+(empty download cache), 110.04s and 124.73s, with the same coverage table each time.
 
 ```text
 Name                    Stmts   Miss  Cover   Missing
@@ -151,17 +205,17 @@ Before this ticket the same command showed `cli.py` and `deploy.py` at 0%.
 |---|---|---|---|---|
 | Project coverage command (row 1) | `test_coverage.py` | `cli.py` 88%, `deploy.py` 76% | AC-54 | Killed processes write no data |
 | Shipped package files (row 2) | `test_cli.py`, third-party record | no number: not Python | AC-55 | Whether a change to a script is right |
-| CLI, first deployment to stop (row 3) | `test_deployment.py`, 3 engines | `cli.py`, `deploy.py`, `transport.py` as above | AC-53 (first deploy and stop) | Behaviour of real engines (AC-56) |
-| CLI, local model, `verify`, `tunnel`, damaged archive, uncollected processes (rows 4, 9, 10) | `test_basalt.py` | as above | none new | The download of Caddy itself; private glibc and cuBLAS paths, out of scope in the spec |
-| Frozen v0.1.0 scripts (row 5) | `test_v010.py`, 3 engines | no number: Bash and its Python | v0.1.0 fixtures | `HF_REVISION` and `HF_TOKEN` as settings of the fixture were not run |
-| Remote script, `limits` (row 6) | `test_limits.py`, both scripts | no number: remote scripts have none | AC-21, AC-30, reply check: default values only | Whether the full default times are obeyed; only shortened ones are |
-| CLI with shortened limits (rows 7, 8) | `test_shortened_limits.py` | as above | limits are inputs | Load limit of vLLM (same code as llama.cpp); the two limits of the streaming request in `verify`, checked once by hand; an engine that accepts connections but never answers (T-0014, T-0015) |
+| CLI, first deployment to stop (row 3) | `test_deployment.py`, 3 engines | as above | AC-53 (first deploy and stop) | Behaviour of real engines (AC-56) |
+| CLI, Basalt: local model, `verify`, `tunnel`, damaged archive, uncollected and slowly ending processes (rows 4, 9, 10, 11) | `test_basalt.py` | as above | none new | The download of Caddy itself; private glibc and cuBLAS paths (out of scope in the spec); a `stop` while a `restart` replaces the process: same code as row 11, its test belongs to T-0024 |
+| Frozen v0.1.0 scripts (row 5) | `test_v010.py`, 3 engines | no number: Bash and its Python | v0.1.0 fixtures | The `settings` of the fixture have no test yet; a local model, name and context were tried once by hand, `HF_REVISION` and `HF_TOKEN` were not |
+| Remote script, `limits` (row 6) | `test_limits.py`, both scripts | no number | AC-21, AC-30, reply check: default values only | Whether the full default times are obeyed; only shortened ones are |
+| CLI with shortened limits (rows 7, 8) | `test_shortened_limits.py` | as above | limits are inputs | Load limit of vLLM: same function as llama.cpp, a further container would repeat it; an engine that accepts connections but never answers (T-0014, T-0015); an unreadable `/proc/uptime`: cannot be produced in the container |
 
-Python lines not covered: `prepare` (`cli.py` 224-229, `deploy.py` 178-190) belongs to T-0006; the others are
-error messages and rejections that no part of this ticket changes.
+Python lines not covered:
 
-Differences from the approved plan:
-
-- Basalt measures its limits with the time since boot instead of counting rounds.
-- The v0.1.0 fixture repeats a first deployment that did not succeed.
-- The shortest time from the start of Basalt to its first check is now one second instead of none.
+- Options without a test in this ticket: `--revision` (`deploy.py` 91), `HF_TOKEN` (93), `--name` alone (98),
+  `--context` (100), `--parallel` (102), `key --engine` (152). They belong to the tickets on the token (T-0003),
+  on different settings (T-0010) and on commands that need `--engine` (T-0009).
+- `prepare` (`cli.py` 224-229, `deploy.py` 178-190): T-0006.
+- `cli.py` 160 and 210 (a script that asks on a terminal), 311 (module started directly); the remaining lines are
+  rejections and error messages that this ticket does not change.
