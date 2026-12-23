@@ -465,6 +465,7 @@ import io
 import fcntl
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -481,7 +482,7 @@ from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
 # 只給這個程序自己下載模型用；先從環境取出，之後啟動的程序都拿不到。
-HUB_TOKENS = [token for token in (os.environ.pop(name, '').strip()
+HUB_TOKENS = [token for token in (os.environ.pop(name, '').replace('\r', '').replace('\n', '').strip()
                                   for name in ('HF_TOKEN', 'HUGGING_FACE_HUB_TOKEN')) if token]
 
 # 主機設了 PYTHONSAFEPATH 時，直譯器不會自動加入腳本所在的資料夾。
@@ -922,7 +923,8 @@ def vllm_backend_key():
     path = APP / 'secrets/vllm-backend.key'
     if not path.exists():
         write_private(path, 'sk-' + secrets.token_urlsafe(32) + '\n')
-    path.chmod(0o600)
+    if path.stat().st_mode & 0o077:
+        path.chmod(0o600)
     key = path.read_text().strip()
     if not re.fullmatch(r'sk-[A-Za-z0-9_-]{32,}', key):
         raise ValueError('vLLM 內部金鑰格式錯誤；請檢查私有 secrets/vllm-backend.key。')
@@ -1036,9 +1038,19 @@ def verify(conf, rows, revoked=None):
 
 def download(conf):
     from huggingface_hub import HfApi, hf_hub_download
+
+    # 函式庫把下載站的警告直接印到 stderr，不經過最後的錯誤處理，所以在這裡遮掉 token。
+    def hide_token(record):
+        message = record.getMessage()
+        for token in HUB_TOKENS:
+            message = message.replace(token, '[REDACTED]')
+        record.msg, record.args = message, ()
+        return True
+    for handler in logging.getLogger('huggingface_hub').handlers:
+        handler.addFilter(hide_token)
     token = HUB_TOKENS[0] if HUB_TOKENS else None
     if token and re.search(r'[\s\x00-\x1f\x7f-\x9f]', token):
-        raise ValueError('HF_TOKEN 含有空白或控制字元，請重新設定。')
+        raise ValueError('Hugging Face token 含有空白或控制字元，請重新設定。')
     commit = HfApi(token=token).model_info(conf['repo'], revision=conf['revision']).sha
     conf['commit'] = commit
     revision_id = hashlib.sha256(commit.encode()).hexdigest()[:12]

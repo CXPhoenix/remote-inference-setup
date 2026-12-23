@@ -64,7 +64,7 @@ class _Recording:
 
 @contextmanager
 def recording_execs(machine, client_key):
-    """紀錄 sshd 之後每一個子孫程序的 exec；容器要用 `--cap-add SYS_PTRACE` 開。"""
+    """記錄 sshd 之後每一個子孫程序的 exec；容器要用 `--cap-add SYS_PTRACE` 開。"""
     transport = SshTransport(
         "127.0.0.1", port=machine.port, username="root",
         identity=client_key, known_hosts=machine.known_hosts,

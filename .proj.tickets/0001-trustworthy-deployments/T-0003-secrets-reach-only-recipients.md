@@ -56,17 +56,19 @@ Merges after T-0002 and before T-0004.
 
 ### 2026-12-23 — test plan table
 
-Decided by the master under the user's advance acceptance of 2026-12-22, after a review by a fresh challenger
-and Codex. The user has not reviewed this table.
+Decided by the master under the user's advance acceptance of 2026-12-22 (「中間所有都接受你的建議，按照你的建議處理」, said
+in the master session about this batch), after a review by a fresh challenger and Codex. The user has not
+reviewed this table.
 
-Every row runs the installed `risu` against an sshd container (`tests/test_secrets.py`). E3 is llama.cpp, vLLM
-and Basalt. Two ways of looking: the **exec record** follows every process below PID 1 with ptrace and notes the
+Rows 1 to 7 run the installed `risu` against an sshd container (`tests/test_secrets.py`); row 0 tests the tool
+itself with `SshTransport` (`tests/test_exec_record.py`). E3 is llama.cpp, vLLM and Basalt. Two ways of looking:
+the **exec record** follows every process that sshd starts after the record began, with ptrace, and notes the
 arguments and environment of each exec; the **snapshot** reads all of `/proc` while a reply or a download is
 held back and while the services run.
 
 | # | Seam | Test intent | Scope | Acceptance criterion | Boundary conditions |
 |---|---|---|---|---|---|
-| 0 | Test tool: exec record | Every exec is noted and the followed program behaves as before. Misses a process that never calls exec; its arguments are its parent's | 2 | supports AC-46, AC-49 | very short process; program with threads; several execs in a row; exit status; end by SIGTERM |
+| 0 | Test tool: exec record | Every exec is noted and the followed program behaves as before. Misses a process that never calls exec; its arguments are its parent's | 1 | supports AC-46, AC-49 | very short process; program with threads; several execs in a row; exit status; end by SIGTERM |
 | 1 | CLI, processes | `deploy`, `preflight`, `verify`, `status`, `key`, `switch`, `restart`, `stop`: no argument contains the API Key or the internal key. Misses worker processes of a real engine | E3, local model | AC-46 | reply held back; vLLM supervisor and its child; the two vLLM keys are read, not empty and different |
 | 2 | CLI, processes, model repository | Private repository: only RISU's scripts and the download process have the token; installation steps, checks and services do not; no argument, output or file has it | E3 | AC-49 | download held back; look-up of the commit; `--revision`; `switch`; `restart`; token with a line end |
 | 3 | CLI, output | A model repository refuses the token and repeats it in its error: exit 1, output and files are free of it | E3; llama.cpp as a `switch` | AC-49 | the healthy Deployment keeps answering |
@@ -94,11 +96,14 @@ Decisions, on the same authority:
 6. The file of the internal vLLM key gets mode 600 whenever it is read, like the API Key.
 7. Whether a running service process meets AC-49 before a `deploy` with equal settings belongs to AC-05
    (T-0016, T-0017).
-8. Blanks and line ends around the token are removed. Requests to loopback use
-   `curl -q --noproxy '*'`, with the key from a pipe through `-K -`; downloads keep the host's proxy settings.
+8. Blanks and line ends around the token are removed. Basalt's requests to loopback use
+   `curl -q --noproxy '*'`, with the key from a pipe through `-K -`; those of `manager.py` already use no proxy.
+   Downloads are not changed in this respect.
 
 Measured before the first test: with the pinned uv 0.14.0, `uv tool run --from huggingface-hub python` finds
-`hf`, passes on stdin and the exit status, and does the same with `UV_NO_CACHE=1`.
+`hf`, passes on stdin and the exit status, and does the same with `UV_NO_CACHE=1` (`printf given | uv tool run
+--from huggingface-hub python -c "import shutil,sys; print(shutil.which('hf'), repr(sys.stdin.read())); sys.exit(7)"`
+printed the path of `hf` and `'given'`, exit 7, both times).
 
 ### 2026-12-23 — coverage report table (stage 5)
 
@@ -121,9 +126,59 @@ again without `-n`.
   77, 84, 99, 101, 103, 128, 156, 185-188; `preflight.py` 82; `transport.py` 116, 158-159, 181. None of them was
   added by this ticket.
 - Installation steps the containers never reach: the uv installer, the Basalt archive, the CUDA library, the
-  private glibc for older hosts, and `prepare` for llama.cpp. They get their environment from the same shells as
-  the steps that were seen; that is read from the code, not measured.
+  private glibc for older hosts, the download of Caddy (the archive is put there beforehand), the apt
+  installation of `python3-venv`, `prepare` for llama.cpp, and what `prepare` for vLLM does after its
+  installation. They get their environment from the same shells as the steps that were seen; that is read from
+  the code, not measured.
 - `manager.py` takes the token out of its own environment and also starts its children with a cleaned one. The
   tests cannot tell the two apart, so the first has no test of its own.
 - Basalt asks the model repository for the file only; there is no separate look-up of the commit to check.
-- Rows that were green from the start were shown to fail once per mechanism by breaking the product for a moment.
+- Rows that were green from the start were shown to fail once per mechanism by breaking the product for a moment:
+  row 1 (llama.cpp), row 5 (`manager.py`), row 6 (Caddyfile), row 3 (both scripts) and row 7 (Basalt).
+
+### 2026-12-23 — stage 6, review of 2a28bcc and dispositions
+
+Three fresh reviewers (Standards 22 findings, Spec 16, old against new behaviour 11; none high). Every
+disposition is decided by the master under the user's advance acceptance of 2026-12-22; the user has not reviewed
+them.
+
+Changed in the product:
+
+- Basalt takes its own variables that hold the token or a reply out of the environment too, so a variable of the
+  same name on the Remote Host changes nothing (P-01).
+- The Remote Host's token goes to the scripts only when a model is to be downloaded from Hugging Face; not for a
+  local model and not for `deploy` with the saved settings (P-06).
+- Without a token, Basalt downloads with the same command as before this ticket (R-02, R-04, R-05, R-09, R-11).
+- Line ends are removed anywhere in a token; a token with another blank or control character inside is refused
+  with exit 1 before any request (R-03, P-14).
+- Warnings that the download library prints itself are free of the token (P-05).
+- The upload works when the login shell keeps the token variables read-only (R-01). Such a variable stays visible
+  to the upload commands: the host set it so before RISU has control.
+- The mode of the internal vLLM key is changed only when it is wider than 600 (R-07).
+
+Changed in tests and text: P-02, P-03, P-04, P-08 (S-10), P-10 (the engine must be seen), P-11, P-12, P-13,
+P-15 (S-02), S-03 to S-07, S-09, S-12, S-14, S-21; `stop` runs in every case of row 4 (part of S-20).
+
+Left as it is:
+
+- P-07: files belong to root and the folders are set to 700 in every run. P-09: scanning all files takes longer
+  than the held download. P-16, R-05: uv versions other than 0.14.0 are not measured for a download with a token.
+- R-06: a host that has only `HUGGING_FACE_HUB_TOKEN` sends it explicitly with llama.cpp and vLLM, even with
+  `HF_HUB_DISABLE_IMPLICIT_TOKEN`; both names are treated alike. R-08: a `config.json` without content is not
+  something RISU writes. R-10: AC-49 asks for it.
+- S-01: see the test plan table. S-08, S-13: commit messages are not rewritten. S-11: the text states the
+  guarantee after an upgrade only. S-15, S-17: each script has to work on its own. S-16: goes to T-0004.
+  S-18, S-19, S-20, S-22: tidying of tests.
+
+Known limits:
+
+- When the model repository refuses a request, the Basalt download tool may use a file of the same name that is
+  already on the Remote Host and report success (T-0011 stores models per commit).
+- With a token, the Basalt download shows no live progress in a terminal on the Remote Host; through `risu` there
+  was none before either.
+- Measured with Bash 4.4.20, 5.0.17 and 5.2.21: names that are not set, trimming, hiding the token; with curl
+  7.58.0 and 8.5.0: the request to loopback with the key. Not measured: Bash before 4.4, curl 7.29, login shells
+  other than Bash, other uv versions.
+- Row 4 now has two or more steps per engine and covers the coverage gap "a token with a blank inside" together
+  with row 3; row 7 includes `switch`. No test looks at a script's own removal of a line end inside a token (the
+  CLI removes it first) or at the environment of a download without a token.

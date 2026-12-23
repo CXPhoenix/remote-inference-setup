@@ -146,7 +146,7 @@ class SshTransport:
                 quoted = shlex.quote(path)
                 # 目錄必須是 root 自己的真實目錄；先移除暫存檔名，避免順著預先放好的 symlink 寫出去。
                 upload = (
-                    f"{DROP_HUB_TOKENS} && umask 077 && d=\"$(dirname {quoted})\" && mkdir -p \"$d\" && "
+                    f"{DROP_HUB_TOKENS}; umask 077 && d=\"$(dirname {quoted})\" && mkdir -p \"$d\" && "
                     f"[ ! -L \"$d\" ] && [ -O \"$d\" ] && chmod 700 \"$d\" && "
                     f"rm -f {quoted}.tmp && cat > {quoted}.tmp && "
                     f"chmod 700 {quoted}.tmp && mv -f {quoted}.tmp {quoted}"

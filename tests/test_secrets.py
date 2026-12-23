@@ -12,7 +12,7 @@ from conftest import docker
 from exec_record import recording_execs, snapshot
 from probes import (
     ENGINE_PORT, GATEWAY_PORT, clear_behaviour, clock, events, files_holding, gateway_status, in_host,
-    listening_ports, pids_named, set_behaviour,
+    listening_ports, loaded_model, pids_named, set_behaviour,
 )
 from risu.transport import SshTransport
 from risu_cli import risu, start_risu, ssh_options
@@ -133,6 +133,11 @@ def _seen(processes, program: str, *parts: str) -> bool:
     )
 
 
+def _engine_processes(services):
+    """services 裡引擎本身的程序。"""
+    return [service for service in services if service[0].startswith("engines/")]
+
+
 # 引擎、事件紀錄的名稱、主機上的本機模型，以及一定要看到的程序。
 _ENGINES = [
     pytest.param(
@@ -200,8 +205,9 @@ def test_keys_reach_only_their_recipients(
     processes = execs + during + running
     for service in services:
         assert _seen(running, *service), service
-    for request in requests:
-        assert _seen(processes, *request), request
+    # 回覆被扣住時的快照看得到引擎，以及正在送驗證請求的程序。
+    for seen in (*_engine_processes(services), *requests):
+        assert _seen(during, *seen), seen
     assert not _arguments_holding(processes, keys)
 
     # 對 loopback 的請求沒有一個經過記錄器；記錄器本身到最後都在。
@@ -308,17 +314,20 @@ def test_the_token_reaches_only_the_download_step(
     machine = new_host("--cap-add", "SYS_PTRACE")
     name, host = machine.container, ssh_options(machine, client_key)
     set_behaviour(name, "private", _digest(_TOKEN))
+    # 下載站在接受的回應裡附上帶著 token 的警告。
+    set_behaviour(name, "repeat-token")
     # 第一個請求之前還沒有紀錄檔。
     in_host(name, "touch", "/opt/risu-test/log/hub.jsonl")
     source = ["--engine", engine, "--repo", repo] + (["--file", file] if file else [])
-    # Operator 貼上的 token 常帶行尾。
-    env = {"HF_TOKEN": f"{_TOKEN}\r\n"}
+    # Operator 貼上的 token 常帶換行，夾在中間或在結尾。
+    env = {"HF_TOKEN": "hf_madeup_\r\noperator\r\n"}
     outputs = []
 
-    def run(command: str, *options: str, env=None) -> None:
+    def run(command: str, *options: str, env=None) -> str:
         code, out, err = risu(command, *host, *options, env=env)
         outputs.append(out + err)
         assert code == 0, out + err
+        return out
 
     with recording_execs(machine, client_key) as recording:
         since = clock(name)
@@ -333,18 +342,34 @@ def test_the_token_reaches_only_the_download_step(
             deploy.kill()
         outputs.append(out + err)
         assert code == 0, out + err
+        assert "Received token: [REDACTED]" in out + err, out + err
         deployed = clock(name)
         run("switch", *source, "--revision", models.OLDER, env=env)
         run("restart")
         running = snapshot(name)
+        key = run("key").strip()
+        keys = [key]
+        if engine == "vllm":
+            keys.append(in_host(name, "cat", _VLLM_KEY_FILE).decode().strip())
+        _, path = loaded_model(name, engine, key)
+        # vLLM 回報的是模型目錄，weights 是裡面的權重檔；單檔模型的路徑就是檔案本身。
+        weights = "model.safetensors" if engine == "vllm" else None
+        loaded = in_host(name, "cat", f"{path}/{weights}" if weights else path)
         run("stop")
         execs = recording.finish()
+
+    # switch 帶著 token 重新下載舊版，引擎載入的就是它。
+    assert [e for e in events(name, "hub") if e["event"] == "file" and e["time"] > deployed and e["token"]]
+    switched = [p for p in execs if p.time > deployed and _is_download(engine, p.args)]
+    mark = models.OLDER if engine == "basalt" else "switch"
+    assert any(mark in p.args for p in switched), [p.args for p in switched]
+    assert loaded == models.REPOS[repo][models.OLDER][weights or file]
 
     processes = execs + during + running
     unexpected = {p.args for p in _holding(processes, _TOKEN) if not _may_hold_the_token(engine, p.args)}
     assert not unexpected, unexpected
 
-    # 下載的程序拿到去掉行尾的值，名稱只有 HF_TOKEN。
+    # 下載的程序拿到去掉換行的值，名稱只有 HF_TOKEN。
     assert [p for p in during if _is_download(engine, p.args)], [p.args for p in during]
     for download in (p for p in processes if _is_download(engine, p.args)):
         assert download.environment.get("HF_TOKEN") == _TOKEN, download.args
@@ -357,7 +382,8 @@ def test_the_token_reaches_only_the_download_step(
     for service in services:
         assert any(requests[-1]["time"] < at < deployed for at in _times(execs, *service)), service
 
-    assert not _arguments_holding(processes, [_TOKEN])
+    assert all(keys) and len(set(keys)) == len(keys)
+    assert not _arguments_holding(processes, [_TOKEN, *keys])
     assert not [output for output in outputs if _TOKEN in output]
     assert not files_holding(name, [_TOKEN])
     downloads = events(name, "hub")
@@ -377,31 +403,69 @@ def _started_before_risu_has_control(args: tuple[str, ...]) -> bool:
     return args[:2] == ("bash", "-c") and len(args) == 3 and args[2].startswith(_DROP_TOKENS)
 
 
-# 引擎、Remote Host 自己的環境、Operator 給的 token、下載步驟應該拿到的那一個。
+_ONLY_HF = {"HF_TOKEN": _HOST_TOKEN}
+_ONLY_HUB = {"HUGGING_FACE_HUB_TOKEN": _HOST_HUB_TOKEN}
+_BOTH = {**_ONLY_HF, **_ONLY_HUB}
+
+# 依序的每一段：Remote Host 自己的 token、指令、模型、Operator 給的 token、下載步驟應該拿到的那一個。
+# 模型 local 是主機上的檔案，saved 沿用主機保存的設定，兩者都不下載；repo 是私人倉庫，older 是它的舊版。
 _HOST_TOKENS = [
-    pytest.param("llama.cpp", {"HF_TOKEN": _HOST_TOKEN}, None, _HOST_TOKEN, id="HF_TOKEN"),
     pytest.param(
-        "basalt", {"HUGGING_FACE_HUB_TOKEN": _HOST_HUB_TOKEN}, None, _HOST_HUB_TOKEN,
-        id="HUGGING_FACE_HUB_TOKEN",
+        "llama.cpp",
+        [
+            (_ONLY_HF, "deploy", "local", None, None),
+            (_ONLY_HF, "deploy", "saved", None, None),
+            (_ONLY_HF, "switch", "repo", None, _HOST_TOKEN),
+            (_ONLY_HUB, "switch", "older", None, _HOST_HUB_TOKEN),
+        ],
+        id="llama.cpp",
     ),
     pytest.param(
-        "vllm", {"HF_TOKEN": _HOST_TOKEN, "HUGGING_FACE_HUB_TOKEN": _HOST_HUB_TOKEN}, _TOKEN, _TOKEN,
-        id="both-and-the-operators",
+        "basalt",
+        [
+            (_BOTH, "deploy", "repo", None, _HOST_TOKEN),
+            (_ONLY_HUB, "switch", "older", None, _HOST_HUB_TOKEN),
+        ],
+        id="basalt",
+    ),
+    pytest.param(
+        "vllm",
+        [
+            (_BOTH, "deploy", "repo", _TOKEN, _TOKEN),
+            (_BOTH, "switch", "older", None, _HOST_TOKEN),
+        ],
+        id="vllm",
     ),
 ]
 
 
-@pytest.mark.parametrize("engine, host_environment, operator_token, winner", _HOST_TOKENS)
-def test_the_hosts_own_token_reaches_only_the_download_step(
-    new_host, client_key, engine, host_environment, operator_token, winner
-):
+def _set_host_tokens(container: str, variables: dict[str, str]) -> None:
+    """換掉 /etc/environment 裡的 token 那幾行，其他行保留；秘密由 stdin 傳入。"""
+    script = "sed -i '/^HF_TOKEN=/d;/^HUGGING_FACE_HUB_TOKEN=/d' /etc/environment && cat >> /etc/environment"
+    lines = "".join(f"{key}={value}\n" for key, value in variables.items())
+    in_host(container, "sh", "-c", script, input=lines.encode())
+
+
+@pytest.mark.parametrize("engine, phases", _HOST_TOKENS)
+def test_the_hosts_own_token_reaches_only_the_download_step(new_host, client_key, engine, phases):
     repo, file, checks, services, _ = _BY_ENGINE[engine]
-    machine = new_host("--cap-add", "SYS_PTRACE", environment=host_environment)
+    # 主機匯出過和腳本變數同名的變數，token 的去向也不變。
+    unrelated = {"HUB_TOKEN": "unrelated"} if engine == "basalt" else {}
+    machine = new_host("--cap-add", "SYS_PTRACE", environment={**phases[0][0], **unrelated})
     name, host = machine.container, ssh_options(machine, client_key)
-    set_behaviour(name, "private", _digest(winner))
     source = ["--engine", engine, "--repo", repo] + (["--file", file] if file else [])
-    env = {"HF_TOKEN": operator_token} if operator_token else None
-    tokens = [*host_environment.values(), *([operator_token] if operator_token else [])]
+    options = {
+        "local": ["--engine", engine, "--model-path", "/models/local.gguf"],
+        "saved": ["--engine", engine],
+        "repo": source,
+        "older": [*source, "--revision", models.OLDER],
+    }
+    tokens = list({
+        token
+        for host_tokens, _, _, operator_token, _ in phases
+        for token in (*host_tokens.values(), operator_token)
+        if token
+    })
     outputs = []
 
     def run(command: str, *options: str, env=None) -> None:
@@ -411,15 +475,24 @@ def test_the_hosts_own_token_reaches_only_the_download_step(
 
     with recording_execs(machine, client_key) as recording:
         run("preflight", "--engine", engine)
-        run("deploy", *source, env=env)
-        running = snapshot(name)
+        # 每一段開始的時間，最後一個是全部結束的時間。
+        marks = []
+        for number, (host_tokens, command, model, operator_token, winner) in enumerate(phases):
+            if number:
+                _set_host_tokens(name, host_tokens)
+            if winner:
+                set_behaviour(name, "private", _digest(winner))
+            marks.append(clock(name))
+            run(command, *options[model], env={"HF_TOKEN": operator_token} if operator_token else None)
+            if not number:
+                running = snapshot(name)
+        marks.append(clock(name))
         run("restart")
         run("key")
         if engine == "llama.cpp":
             # 容器裡沒有 vLLM 的套件，安裝不會成功；要看的是安裝步驟拿到什麼。
             outputs.append("".join(risu("prepare", *host, "--engine", "vllm")[1:]))
-        if engine == "basalt":
-            run("stop")
+        run("stop")
         execs = recording.finish()
 
     processes = execs + running
@@ -431,11 +504,19 @@ def test_the_hosts_own_token_reaches_only_the_download_step(
     }
     assert not unexpected, unexpected
 
-    downloads = [p for p in execs if _is_download(engine, p.args)]
-    assert downloads, [p.args for p in execs]
-    for download in downloads:
-        assert download.environment.get("HF_TOKEN") == winner, download.args
-        assert "HUGGING_FACE_HUB_TOKEN" not in download.environment, download.args
+    for (_, command, model, _, winner), begun, ended in zip(phases, marks, marks[1:]):
+        during = [p for p in execs if begun < p.time < ended]
+        downloads = [p for p in during if _is_download(engine, p.args)]
+        if winner is None:
+            # 沒有東西要下載：RISU 啟動的程序都沒有 token。
+            assert during and not downloads, [p.args for p in downloads]
+            held = {p.args for token in tokens for p in _holding(during, token)}
+            assert all(map(_started_before_risu_has_control, held)), held
+            continue
+        assert downloads, (command, model, [p.args for p in during])
+        for download in downloads:
+            assert download.environment.get("HF_TOKEN") == winner, (command, model, download.args)
+            assert "HUGGING_FACE_HUB_TOKEN" not in download.environment, download.args
 
     for check in checks:
         assert _seen(execs, *check), check
@@ -468,17 +549,29 @@ def test_a_refused_token_is_not_shown(new_host, client_key, engine):
         key = risu("key", *host)[1].strip()
         engine_pids = pids_named(name, "llama-server")
 
-    code, out, err = risu("switch" if healthy else "deploy", *host, *source, env={"HF_TOKEN": _TOKEN})
+    def refused(token: str) -> str:
+        """用這個 token 下載會失敗，Deployment 維持原狀；回傳指令的輸出。"""
+        code, out, err = risu("switch" if healthy else "deploy", *host, *source, env={"HF_TOKEN": token})
+        assert code == 1, out + err
+        assert token not in out + err
+        if healthy:
+            assert gateway_status(name, "/v1/models", key) == "200"
+            assert engine_pids and pids_named(name, "llama-server") == engine_pids
+        else:
+            assert not listening_ports(name) & {ENGINE_PORT, GATEWAY_PORT}
+        return out + err
 
-    assert code == 1, out + err
-    assert "Received token: [REDACTED]" in out + err, out + err
-    assert _TOKEN not in out + err
+    # 中間有空白的 token 不會送到下載站。第一個請求之前還沒有紀錄檔。
+    in_host(name, "touch", "/opt/risu-test/log/hub.jsonl")
+    assert "Hugging Face token 含有空白或控制字元，請重新設定。" in refused("hf_madeup operator")
+    assert not events(name, "hub")
+    if not healthy:
+        saved = "ls /workspace/student-llm/config.json /workspace/basalt-llm/risu.env 2>/dev/null || true"
+        assert not in_host(name, "sh", "-c", saved)
+
+    output = refused(_TOKEN)
+    assert "Received token: [REDACTED]" in output, output
     assert not files_holding(name, [_TOKEN])
-    if healthy:
-        assert gateway_status(name, "/v1/models", key) == "200"
-        assert engine_pids and pids_named(name, "llama-server") == engine_pids
-    else:
-        assert not listening_ports(name) & {ENGINE_PORT, GATEWAY_PORT}
 
 
 _EARLIER_TOKEN = "hf_madeup_earlier"
@@ -488,7 +581,7 @@ _EARLIER_TOKEN = "hf_madeup_earlier"
 def test_a_v010_deployment_keeps_working_and_its_services_have_no_token(
     new_host, client_key, v010_deployment, engine
 ):
-    repo, file, *_ = _BY_ENGINE[engine]
+    repo, file, _, services, _ = _BY_ENGINE[engine]
     machine = new_host("--cap-add", "SYS_PTRACE")
     name, host = machine.container, ssh_options(machine, client_key)
     v010_deployment(machine, engine, {"HF_TOKEN": _EARLIER_TOKEN})
@@ -505,7 +598,8 @@ def test_a_v010_deployment_keeps_working_and_its_services_have_no_token(
 
     def services_without_tokens():
         running = snapshot(name)
-        assert _seen(running, "caddy-2.11.9", "run")
+        for service in (*_engine_processes(services), ("caddy-2.11.9", "run")):
+            assert _seen(running, *service), service
         for token in tokens:
             assert not {p.args for p in _holding(running, token)}
         return running
@@ -521,6 +615,8 @@ def test_a_v010_deployment_keeps_working_and_its_services_have_no_token(
         run("restart")
         restarted = services_without_tokens()
         run("verify")
+        run("switch", *source, "--revision", models.OLDER, env={"HF_TOKEN": _TOKEN})
+        switched = services_without_tokens()
         assert run("key").strip() == key
         run("stop")
         execs = recording.finish()
@@ -531,5 +627,5 @@ def test_a_v010_deployment_keeps_working_and_its_services_have_no_token(
     keys = [key]
     if engine == "vllm":
         keys.append(in_host(name, "cat", _VLLM_KEY_FILE).decode().strip())
-    assert not _arguments_holding(execs + deployed + restarted, keys)
+    assert not _arguments_holding(execs + deployed + restarted + switched, keys)
     assert not listening_ports(name) & {ENGINE_PORT, GATEWAY_PORT}

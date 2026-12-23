@@ -4,6 +4,7 @@ import hashlib
 import subprocess
 from importlib.resources import files
 
+from probes import in_host
 from risu_cli import risu, ssh_options
 
 
@@ -66,13 +67,16 @@ def test_status_before_any_deployment_reports_it_and_exits_1(host_a, client_key)
 
 
 def test_deploy_passes_the_model_path_to_the_remote_script(fresh_host_b, client_key):
+    # 登入 shell 把 token 變數設成唯讀的主機，腳本一樣上傳得了。
+    in_host(fresh_host_b.container, "sed", "-i", "1i readonly HF_TOKEN=hf_madeup_host", "/root/.bashrc")
+
     code, out, err = risu(
         "deploy", *ssh_options(fresh_host_b, client_key), "--model-path", "/models/missing.gguf"
     )
 
     # 假的 llama-server 沒有任何參數說明，部署腳本在檢查它時停下：
     # 這證明腳本已上傳、設定已送達，而且它的失敗會成為 exit 1。
-    assert code == 1
+    assert code == 1, out + err
     assert "llama.cpp 缺少參數" in out + err
     assert "deploy 沒有完成" in err
 

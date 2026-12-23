@@ -1,7 +1,8 @@
 """模型下載站替身：只在容器的 loopback 上，提供 huggingface_hub 下載時用到的路由。
 
 內容放在 ROOT/repos/<owner>/<name>/<commit>/；main 指向哪一個 commit 每次請求都從 ROOT/main 讀。
-每個請求記一個事件：look-up、list 或 file。
+查詢、列檔與取檔的請求各記一個事件：look-up、list 或 file。
+行為檔 private、repeat-token 與 download-delay 控制私人倉庫、回應裡帶出的 token 與延遲（見 tests/README.md）。
 """
 
 import hashlib
@@ -32,7 +33,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def send(self, status, body, headers=()):
         self.send_response(status)
-        for name, value in headers:
+        for name, value in (*headers, *self.warning):
             self.send_header(name, value)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -49,6 +50,8 @@ class Handler(BaseHTTPRequestHandler):
         matches = wanted is not None and hashlib.sha256(given.encode()).hexdigest() == wanted
         record("hub", event, method=self.command, token=matches)
         if wanted is None or matches:
+            if given and behaviour("repeat-token") is not None:
+                self.warning = [("X-HF-Warning", f"token; Received token: {given}")]
             return True
         message = "Repository is private."
         if behaviour("repeat-token") is not None:
@@ -58,6 +61,8 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def do_GET(self):
+        # 這個請求的回應另外要帶的警告標頭。
+        self.warning = []
         parts = unquote(urlsplit(self.path).path).strip("/").split("/")
         if ".." in parts or "" in parts:
             return self.send(404, b"{}")

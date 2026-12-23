@@ -89,9 +89,10 @@ def model_settings(
             settings["MODEL_FILE"] = file
         if revision:
             settings["HF_REVISION"] = revision
-        # 貼上的 token 常帶空白或行尾；去掉之後是空的就當作沒有給。
-        if hf_token and hf_token.strip():
-            settings["HF_TOKEN"] = hf_token.strip()
+        # 貼上的 token 常帶空白或換行；移除 CR、LF 與頭尾空白之後是空的就當作沒有給。
+        token = (hf_token or "").replace("\r", "").replace("\n", "").strip()
+        if token:
+            settings["HF_TOKEN"] = token
     if model_path or repo:
         # 腳本在缺少名稱時會改向終端機詢問，而經 SSH 執行時沒有終端機。
         settings["MODEL_NAME"] = name or "class-llm"
@@ -130,8 +131,8 @@ def run_action(
     lines = [ENV_PRELUDE, "set -euo pipefail"]
     for key, value in (settings or {}).items():
         lines.append(f"export {key}={shlex.quote(value)}")
-    if action in ("deploy", "switch"):
-        # 只有這兩個動作會下載模型；Remote Host 自己的 token 在這裡交給部署腳本。
+    if (settings or {}).get("MODEL_SOURCE") == "huggingface":
+        # 只有要從 Hugging Face 下載模型時，Remote Host 自己的 token 才交給部署腳本。
         lines.append("export HF_TOKEN HUGGING_FACE_HUB_TOKEN")
     if engine:
         lines.append(f"script={shlex.quote(stacks[0].remote_script)}")

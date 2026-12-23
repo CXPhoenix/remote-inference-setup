@@ -14,8 +14,9 @@
 set +x
 set -Eeuo pipefail
 umask 077
-# token 只給模型下載步驟，不讓這支腳本啟動的其他程序繼承。
-export -n HF_TOKEN HUGGING_FACE_HUB_TOKEN
+# token 只給模型下載步驟，不讓這支腳本啟動的其他程序繼承。後兩個是本腳本自己的變數：
+# 主機若匯出過同名的變數，之後指定的值（函式裡的 local 也一樣）會跟著匯出。
+export -n HF_TOKEN HUGGING_FACE_HUB_TOKEN HUB_TOKEN reply
 
 ACTION="${1:-deploy}"
 APP=/workspace/basalt-llm
@@ -153,9 +154,10 @@ stop_server() {
   stop_one "$PIDFILE" basalt "$ENGINE_GRACE"
 }
 
-# 直接問 loopback 上的 Basalt，不經 Gateway（Gateway 不轉送 /health）。/health 不需要 Key。
-# 對 loopback 的請求一律直連：不讀 ~/.curlrc，也不用環境變數裡的 proxy。只給 loopback 用；下載沿用主機的設定。
+# 對 loopback 的請求一律直連：不讀 ~/.curlrc，也不用環境變數裡的 proxy。這個函式只給 loopback 用，下載不用它。
 loopback_curl() { curl -q --noproxy '*' "$@"; }
+
+# 直接問 loopback 上的 Basalt，不經 Gateway（Gateway 不轉送 /health）。/health 不需要 Key。
 health() { loopback_curl -fsS --max-time 5 "http://127.0.0.1:$1/health" 2>/dev/null; }
 
 if [[ "$ACTION" == status ]]; then
@@ -297,6 +299,26 @@ if [[ ! -x "$CADDY" ]]; then
   rm -f "$APP/cache/caddy" "$APP/cache/$archive"
 fi
 
+# token 的整理：移除所有 CR 與 LF，再去頭尾空白。
+trimmed() {
+  local v="${1//$'\r'/}"
+  v="${v//$'\n'/}"
+  v="${v#"${v%%[![:space:]]*}"}"
+  printf '%s' "${v%"${v##*[![:space:]]}"}"
+}
+# 在 uv 的工具環境裡執行：token 從 stdin 讀，放進自己的環境，再換成 hf。uv 本身拿不到 token。
+HUB_LAUNCHER='import os, sys
+os.environ["HF_TOKEN"] = sys.stdin.read()
+hf = os.path.join(os.path.dirname(sys.executable), "hf")
+os.execv(sys.executable, [sys.executable, hf, *sys.argv[1:]])'
+# 下載工具的輸出直接給 Operator 看，先遮掉 token。
+without_token() {
+  local line
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    printf '%s\n' "${line//"$HUB_TOKEN"/[REDACTED]}"
+  done
+}
+
 # 模型與設定。
 NAME="${MODEL_NAME:-$S_NAME}"; CTX="${CTX_SIZE:-${S_CTX:-8192}}"; PORT="${PUBLIC_PORT:-${S_PORT:-18081}}"
 PRIVATE="${PRIVATE_PORT:-${S_PRIVATE:-18080}}"
@@ -313,28 +335,17 @@ if [[ "$ACTION" != restart ]]; then
         || fail 'MODEL_FILE 必須是倉庫內的 .basalt 檔名。'
       target="$APP/models/${MODEL_REPO//\//--}"
       say "下載／檢查：$MODEL_REPO / $MODEL_FILE"
-      trimmed() { local v="$1"; v="${v#"${v%%[![:space:]]*}"}"; printf '%s' "${v%"${v##*[![:space:]]}"}"; }
-      # 在 uv 的工具環境裡執行：token 從 stdin 讀，放進自己的環境，再換成 hf。uv 本身拿不到 token。
-      HUB_LAUNCHER='import os, sys
-token = sys.stdin.read()
-if token:
-    os.environ["HF_TOKEN"] = token
-hf = os.path.join(os.path.dirname(sys.executable), "hf")
-os.execv(sys.executable, [sys.executable, hf, *sys.argv[1:]])'
-      # 下載工具的輸出直接給 Operator 看，先遮掉 token。
-      without_token() {
-        local line
-        while IFS= read -r line || [[ -n "$line" ]]; do
-          [[ -z "$HUB_TOKEN" ]] || line="${line//"$HUB_TOKEN"/[REDACTED]}"
-          printf '%s\n' "$line"
-        done
-      }
       HUB_TOKEN="$(trimmed "${HF_TOKEN:-}")"
       [[ -n "$HUB_TOKEN" ]] || HUB_TOKEN="$(trimmed "${HUGGING_FACE_HUB_TOKEN:-}")"
-      [[ ! "$HUB_TOKEN" =~ [[:space:][:cntrl:]] ]] || fail 'HF_TOKEN 含有空白或控制字元，請重新設定。'
-      printf '%s' "$HUB_TOKEN" | "$UV" tool run --from huggingface-hub python -I -c "$HUB_LAUNCHER" \
-        download "$MODEL_REPO" "$MODEL_FILE" --revision "${HF_REVISION:-main}" --local-dir "$target" \
-        2>&1 | without_token >&2 || fail '模型下載失敗。'
+      [[ ! "$HUB_TOKEN" =~ [[:space:][:cntrl:]] ]] || fail 'Hugging Face token 含有空白或控制字元，請重新設定。'
+      if [[ -z "$HUB_TOKEN" ]]; then
+        "$UV" tool run --from huggingface-hub hf download "$MODEL_REPO" "$MODEL_FILE" \
+          --revision "${HF_REVISION:-main}" --local-dir "$target" >&2 || fail '模型下載失敗。'
+      else
+        printf '%s' "$HUB_TOKEN" | "$UV" tool run --from huggingface-hub python -I -c "$HUB_LAUNCHER" \
+          download "$MODEL_REPO" "$MODEL_FILE" --revision "${HF_REVISION:-main}" --local-dir "$target" \
+          2>&1 | without_token >&2 || fail '模型下載失敗。'
+      fi
       MODEL="$target/$MODEL_FILE"
       ;;
     '') [[ -n "$MODEL" ]] || fail '首次部署需要指定模型（--model-path，或 --repo 加 --file）。' ;;

@@ -1,4 +1,4 @@
-"""三個引擎替身共用的部分：事件紀錄、API Key 檢查與 OpenAI 相容的回應。"""
+"""替身共用的行為檔與事件紀錄，以及三個引擎替身的 API Key 檢查與 OpenAI 相容回應。"""
 
 import ctypes
 import json
@@ -22,7 +22,7 @@ def behaviour(name):
 
 
 def record(engine, event, **details):
-    """事件紀錄只記事件名稱、時間與 details 裡的真假值，不記 Key。
+    """記下事件名稱、時間與 details（真假值、HTTP 方法或請求的第一行），不記 Key 與 token。
 
     時間是容器的 monotonic clock，和 probes.clock() 同一個時鐘。
     """
