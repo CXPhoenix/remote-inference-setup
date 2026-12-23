@@ -228,3 +228,16 @@ the user's advance acceptance of 2026-12-22:
 | Quoting for `cmd.exe` (F6) | Not in this ticket |
 | A test that proved nothing (F7) | Removed |
 | Further tidying of about 20 lines | Not done |
+
+### 2026-12-23 — end-to-end check
+
+Surface: the installed `risu` on Windows against one sshd container per engine, on the merge with `main` (cc713bf); the
+real Caddy, stand-ins for the engines and the model hub, a login shell that prints coloured text. 3 passed, exit status 0.
+
+For llama.cpp, vLLM and Basalt: `preflight`, `deploy` from the hub, `key`, `status`, `verify`, `restart`, a chat request
+from the Operator's computer through `tunnel` (200 with the key, 401 without one and with a wrong one), `switch` to a local
+model, a `switch` to a missing model (exit status 1, the services still pass `verify`), `stop`, `key`. The output of
+all commands but `key` contained no key, no internal key and no control character; `key` printed the stored key only; the
+key file was unchanged.
+
+Not covered: real engines, a real GPU host, macOS and Linux as the Operator's computer.
