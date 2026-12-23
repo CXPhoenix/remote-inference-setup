@@ -48,6 +48,8 @@ def parse_report(stdout: str) -> PreflightReport:
 
 # 放在每一段送往 Remote Host 的腳本最前面。
 ENV_PRELUDE = r"""
+# token 只給模型下載步驟：主機環境裡的先收起來，deploy 與 switch 才再匯出。
+export -n HF_TOKEN HUGGING_FACE_HUB_TOKEN
 # 經 SSH 進來的 shell 沒有容器啟動時設定的環境變數（PATH、LD_LIBRARY_PATH、CUDA 相關）。
 # 從 PID 1 補回這幾類，llama-server、vllm 才找得到它們的共享程式庫。
 if [[ -r /proc/1/environ ]]; then

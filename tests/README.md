@@ -104,7 +104,45 @@ if behaviour("health-error") is not None and self.path == "/health":
 point_main(machine.container, models.OLDER)
 ```
 
-目前不支援 Range 請求，也沒有慢速下載模式。
+目前不支援 Range 請求。私人倉庫、拒絕訊息與慢速下載由行為檔開啟，和引擎替身的行為檔放在同一個資料夾：
+
+| 名稱 | 效果 |
+|---|---|
+| `private` | 內容是必須帶的 token 的 SHA-256；沒帶或不符的請求回 401（JSON 的 `error` 與 `X-Error-Message` 標頭） |
+| `repeat-token` | 拒絕時的錯誤訊息帶上收到的 token |
+| `download-delay` | 內容是秒數；取檔案內容（GET）的請求記下事件後才延遲回覆。要小於 `huggingface_hub` 的 10 秒逾時 |
+
+行為檔只放 token 的雜湊，不放 token。事件紀錄 `/opt/risu-test/log/hub.jsonl` 的事件有 `look-up`（`api/models`）、`list`（`tree`）與 `file`（`resolve`），附 `method` 與 `token`（帶的 token 是否與 `private` 相符），不記 token。第一個請求之前沒有這個檔。llama.cpp 與 vLLM 先 `look-up` 再取 `file`；Basalt 下載單一檔案，只有 `file`。
+
+## exec 紀錄與快照
+
+看容器裡的程序拿到哪些參數與環境變數。
+
+```python
+machine = new_host("--cap-add", "SYS_PTRACE")
+with recording_execs(machine, client_key) as recording:
+    risu("deploy", ...)
+    running = snapshot(machine.container)   # 現在所有的程序
+    execs = recording.finish()              # sshd 之後每一次 exec
+```
+
+`Exec` 有 `pid`、`args`、`environment` 與 `time`（容器的 monotonic clock，和事件紀錄同一個時鐘；快照裡的是 `None`）。
+
+限制：
+
+- 要用 `--cap-add SYS_PTRACE` 開容器。
+- 只跟著 sshd 的子孫；`docker exec` 啟動的程序不在紀錄裡（快照看得到）。
+- 只記 exec：fork 之後沒有 exec 的程序不在紀錄裡，它的參數與環境變數和父程序相同。
+- ptrace 會影響時間與程序結束的方式：量時間、判斷程序怎麼結束，或看 port 屬於誰的測試不要用。
+- 參數裡的空字串不保留。
+
+`probes.files_holding(container, [秘密])` 找出內容含任一秘密的檔案，回傳路徑對應的 `(權限, uid)`；秘密經 stdin 傳入，讀不到的檔案是錯誤。
+
+## 記錄用的假 proxy
+
+`stand_ins/recorder.py` 聽容器的 `127.0.0.1:8098`，任何連線都記一個 `request` 事件（`line` 是請求的第一行）到 `log/recorder.jsonl`，再回 502。需要時用 `docker exec -d <容器> python3 /opt/risu-test/recorder.py` 啟動，它就緒時記 `listening`。用法見 `tests/test_secrets.py`：proxy 環境變數與 `~/.curlrc` 指向它，先送幾個會被它收到的請求作為對照。
+
+`probes` 的 `curl` 一律直連，不讀容器裡的 `~/.curlrc`。
 
 ## v010_deployment：既有的 v0.1.0 Deployment
 

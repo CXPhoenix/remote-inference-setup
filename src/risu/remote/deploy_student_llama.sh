@@ -8,6 +8,8 @@
 set +x
 set -Eeuo pipefail
 umask 077
+# token 只給模型下載步驟，不讓這支腳本啟動的其他程序繼承。
+export -n HF_TOKEN HUGGING_FACE_HUB_TOKEN
 
 # ---------- Common / advanced settings ----------
 # Blank means: retain saved configuration; first deployment uses the stated default.
@@ -478,6 +480,10 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
+# 只給這個程序自己下載模型用；先從環境取出，之後啟動的程序都拿不到。
+HUB_TOKENS = [token for token in (os.environ.pop(name, '').strip()
+                                  for name in ('HF_TOKEN', 'HUGGING_FACE_HUB_TOKEN')) if token]
+
 # 主機設了 PYTHONSAFEPATH 時，直譯器不會自動加入腳本所在的資料夾。
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import limits  # 同一個資料夾的時間限制，由部署腳本寫出
@@ -916,6 +922,7 @@ def vllm_backend_key():
     path = APP / 'secrets/vllm-backend.key'
     if not path.exists():
         write_private(path, 'sk-' + secrets.token_urlsafe(32) + '\n')
+    path.chmod(0o600)
     key = path.read_text().strip()
     if not re.fullmatch(r'sk-[A-Za-z0-9_-]{32,}', key):
         raise ValueError('vLLM 內部金鑰格式錯誤；請檢查私有 secrets/vllm-backend.key。')
@@ -1029,7 +1036,9 @@ def verify(conf, rows, revoked=None):
 
 def download(conf):
     from huggingface_hub import HfApi, hf_hub_download
-    token = os.environ.get('HF_TOKEN') or None
+    token = HUB_TOKENS[0] if HUB_TOKENS else None
+    if token and re.search(r'[\s\x00-\x1f\x7f-\x9f]', token):
+        raise ValueError('HF_TOKEN 含有空白或控制字元，請重新設定。')
     commit = HfApi(token=token).model_info(conf['repo'], revision=conf['revision']).sha
     conf['commit'] = commit
     revision_id = hashlib.sha256(commit.encode()).hexdigest()[:12]
@@ -2034,7 +2043,7 @@ if __name__ == '__main__':
             sys.exit(130)
         except Exception as exc:
             detail = str(exc)
-            sensitive = [os.getenv('HF_TOKEN', ''), os.getenv('CLASS_LLM_API_KEY', ''), os.getenv('OPENAI_API_KEY', '')]
+            sensitive = [*HUB_TOKENS, os.getenv('CLASS_LLM_API_KEY', ''), os.getenv('OPENAI_API_KEY', '')]
             if KEY.exists():
                 sensitive.extend(KEY.read_text().splitlines())
             for secret in sensitive:
@@ -2056,6 +2065,7 @@ cat > "$APP/service.sh.tmp" <<'CANTUS_SERVICE_SH'
 set +x
 set -Eeuo pipefail
 umask 077
+export -n HF_TOKEN HUGGING_FACE_HUB_TOKEN
 export HF_HOME=/workspace/student-llm/cache/huggingface
 export HF_HUB_CACHE="$HF_HOME/hub"
 export XDG_CACHE_HOME=/workspace/student-llm/cache
@@ -2083,12 +2093,17 @@ if [[ "$1" == switch || ( "$1" == deploy && ! -s "$APP/config.json" ) ]]; then
       "$manager_python" -m pip install 'huggingface_hub>=0.34,<2'
     fi
     exec 8>&-
+    # 只有真的要下載模型的 manager.py 拿得到 token，一律用 HF_TOKEN 這個名稱；沒有 token 就不設。
+    [[ "${HF_TOKEN:-}" == *[![:space:]]* ]] || HF_TOKEN="${HUGGING_FACE_HUB_TOKEN:-}"
+    [[ -z "$HF_TOKEN" ]] || export HF_TOKEN
   fi
 fi
 exec "$manager_python" "$APP/manager.py" "$@"
 CANTUS_SERVICE_SH
 chmod 700 "$APP/service.sh.tmp"
 mv -f "$APP/service.sh.tmp" "$APP/service.sh"
+# deploy 與 switch 可能下載模型，token 交給 service.sh；其他動作不交出去。
+if [[ "$ACTION" == deploy || "$ACTION" == switch ]]; then export HF_TOKEN HUGGING_FACE_HUB_TOKEN; fi
 # Nothing follows the manager: successful final stdout line is exactly the key.
 if [[ -n "$VALUE" ]]; then
   exec "$APP/service.sh" "$ACTION" "$VALUE"

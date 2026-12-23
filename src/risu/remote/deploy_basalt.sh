@@ -14,6 +14,8 @@
 set +x
 set -Eeuo pipefail
 umask 077
+# token 只給模型下載步驟，不讓這支腳本啟動的其他程序繼承。
+export -n HF_TOKEN HUGGING_FACE_HUB_TOKEN
 
 ACTION="${1:-deploy}"
 APP=/workspace/basalt-llm
@@ -152,7 +154,9 @@ stop_server() {
 }
 
 # 直接問 loopback 上的 Basalt，不經 Gateway（Gateway 不轉送 /health）。/health 不需要 Key。
-health() { curl -q -fsS --max-time 5 "http://127.0.0.1:$1/health" 2>/dev/null; }
+# 對 loopback 的請求一律直連：不讀 ~/.curlrc，也不用環境變數裡的 proxy。只給 loopback 用；下載沿用主機的設定。
+loopback_curl() { curl -q --noproxy '*' "$@"; }
+health() { loopback_curl -fsS --max-time 5 "http://127.0.0.1:$1/health" 2>/dev/null; }
 
 if [[ "$ACTION" == status ]]; then
   if running_pid "$PIDFILE" basalt; then say "basalt: running PID $RUNNING_PID"; else say 'basalt: stopped'; fi
@@ -171,11 +175,13 @@ fi
 verify() {
   local port="$1" name="$2" body reply
   body="{\"model\":\"$name\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the word ready.\"}],\"max_tokens\":32,\"reasoning_effort\":\"none\"}"
-  reply="$(curl -fsS --max-time "$REPLY_LIMIT" "http://127.0.0.1:$port/v1/chat/completions" \
-    -H 'Content-Type: application/json' -H "Authorization: Bearer $(cat "$KEY")" -d "$body")" \
+  # Key 由管線交給 curl：不進參數，也不用 here-string（舊版 Bash 會為它寫暫存檔）。
+  reply="$(printf 'header = "Authorization: Bearer %s"\n' "$(cat "$KEY")" \
+    | loopback_curl -K - -fsS --max-time "$REPLY_LIMIT" "http://127.0.0.1:$port/v1/chat/completions" \
+      -H 'Content-Type: application/json' -d "$body")" \
     || fail '驗證失敗：/v1/chat/completions 沒有成功回應。請看 '"$LOG"
   [[ "$reply" == *'"choices"'* ]] || fail "驗證失敗：回應不含 choices：${reply:0:300}"
-  code="$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/v1/models" || true)"
+  code="$(loopback_curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/v1/models" || true)"
   [[ "$code" == 401 ]] || fail "驗證失敗：未帶 API Key 的請求應得到 401，實際是 $code。"
   say '本機驗證完成：經 Gateway 帶 API Key 的請求成功，未帶 Key 的請求得到 401。'
 }
@@ -307,8 +313,28 @@ if [[ "$ACTION" != restart ]]; then
         || fail 'MODEL_FILE 必須是倉庫內的 .basalt 檔名。'
       target="$APP/models/${MODEL_REPO//\//--}"
       say "下載／檢查：$MODEL_REPO / $MODEL_FILE"
-      "$UV" tool run --from huggingface-hub hf download "$MODEL_REPO" "$MODEL_FILE" \
-        --revision "${HF_REVISION:-main}" --local-dir "$target" >&2 || fail '模型下載失敗。'
+      trimmed() { local v="$1"; v="${v#"${v%%[![:space:]]*}"}"; printf '%s' "${v%"${v##*[![:space:]]}"}"; }
+      # 在 uv 的工具環境裡執行：token 從 stdin 讀，放進自己的環境，再換成 hf。uv 本身拿不到 token。
+      HUB_LAUNCHER='import os, sys
+token = sys.stdin.read()
+if token:
+    os.environ["HF_TOKEN"] = token
+hf = os.path.join(os.path.dirname(sys.executable), "hf")
+os.execv(sys.executable, [sys.executable, hf, *sys.argv[1:]])'
+      # 下載工具的輸出直接給 Operator 看，先遮掉 token。
+      without_token() {
+        local line
+        while IFS= read -r line || [[ -n "$line" ]]; do
+          [[ -z "$HUB_TOKEN" ]] || line="${line//"$HUB_TOKEN"/[REDACTED]}"
+          printf '%s\n' "$line"
+        done
+      }
+      HUB_TOKEN="$(trimmed "${HF_TOKEN:-}")"
+      [[ -n "$HUB_TOKEN" ]] || HUB_TOKEN="$(trimmed "${HUGGING_FACE_HUB_TOKEN:-}")"
+      [[ ! "$HUB_TOKEN" =~ [[:space:][:cntrl:]] ]] || fail 'HF_TOKEN 含有空白或控制字元，請重新設定。'
+      printf '%s' "$HUB_TOKEN" | "$UV" tool run --from huggingface-hub python -I -c "$HUB_LAUNCHER" \
+        download "$MODEL_REPO" "$MODEL_FILE" --revision "${HF_REVISION:-main}" --local-dir "$target" \
+        2>&1 | without_token >&2 || fail '模型下載失敗。'
       MODEL="$target/$MODEL_FILE"
       ;;
     '') [[ -n "$MODEL" ]] || fail '首次部署需要指定模型（--model-path，或 --repo 加 --file）。' ;;
@@ -434,7 +460,7 @@ echo $! > "$CADDY_PIDFILE"
 for i in $(seq 1 40); do
   # 每次檢查前先等 0.5 秒。
   sleep 0.5
-  code="$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/v1/models" 2>/dev/null || true)"
+  code="$(loopback_curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/v1/models" 2>/dev/null || true)"
   [[ "$code" == 401 ]] && break
   running_pid "$CADDY_PIDFILE" caddy || { tail -n 20 "$CADDY_LOG" >&2 || true; fail 'caddy 啟動後隨即結束；上面是記錄檔的最後幾行。'; }
 done

@@ -80,9 +80,9 @@ Decisions, on the same authority:
 1. The exec record is used only where no time is measured and no way of ending is judged; those containers get
    `--cap-add SYS_PTRACE`. The record leaves through stdout. A marker command ends it, the tracer must still be
    alive, and a process that could not be read is an error.
-2. Both names, `HF_TOKEN` and `HUGGING_FACE_HUB_TOKEN`, are treated alike whether they come from the Operator or
-   from the Remote Host. Order: the Operator's, the host's `HF_TOKEN`, the host's `HUGGING_FACE_HUB_TOKEN`; it is
-   handed to the download as `HF_TOKEN`. The upload command and the script of `risu key` begin by unsetting both.
+2. The Operator gives a token as `HF_TOKEN`, as before. The Remote Host's own environment may have it as `HF_TOKEN`
+   or `HUGGING_FACE_HUB_TOKEN`; both names are treated alike there. Order: the Operator's, the host's `HF_TOKEN`,
+   the host's `HUGGING_FACE_HUB_TOKEN`; it is handed to the download as `HF_TOKEN`. The upload command and the script of `risu key` begin by unsetting both.
 3. `ENV_PRELUDE` takes both names out of the environment; `run_action` puts them back only for `deploy` and
    `switch`.
 4. Basalt: the token goes through stdin to the Python inside `uv tool run`, which then becomes the download by a

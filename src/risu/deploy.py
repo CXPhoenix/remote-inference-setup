@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from risu.preflight import ENV_PRELUDE, remote_script
-from risu.transport import CommandResult, OutputCallback, Transport
+from risu.transport import DROP_HUB_TOKENS, CommandResult, OutputCallback, Transport
 
 ENGINES = ("llama.cpp", "vllm", "basalt")
 ACTIONS = ("deploy", "switch", "status", "verify", "restart", "stop")
@@ -89,8 +89,9 @@ def model_settings(
             settings["MODEL_FILE"] = file
         if revision:
             settings["HF_REVISION"] = revision
-        if hf_token:
-            settings["HF_TOKEN"] = hf_token
+        # 貼上的 token 常帶空白或行尾；去掉之後是空的就當作沒有給。
+        if hf_token and hf_token.strip():
+            settings["HF_TOKEN"] = hf_token.strip()
     if model_path or repo:
         # 腳本在缺少名稱時會改向終端機詢問，而經 SSH 執行時沒有終端機。
         settings["MODEL_NAME"] = name or "class-llm"
@@ -129,6 +130,9 @@ def run_action(
     lines = [ENV_PRELUDE, "set -euo pipefail"]
     for key, value in (settings or {}).items():
         lines.append(f"export {key}={shlex.quote(value)}")
+    if action in ("deploy", "switch"):
+        # 只有這兩個動作會下載模型；Remote Host 自己的 token 在這裡交給部署腳本。
+        lines.append("export HF_TOKEN HUGGING_FACE_HUB_TOKEN")
     if engine:
         lines.append(f"script={shlex.quote(stacks[0].remote_script)}")
     else:
@@ -157,6 +161,7 @@ def read_key(transport: Transport, engine: str | None = None) -> CommandResult:
             + f"else key={shlex.quote(_CLASSIC.key_file)}; fi"
         )
     script = (
+        f"{DROP_HUB_TOKENS}\n"
         f"{choose}\n"
         'if [[ -s $key ]]; then cat "$key"; '
         "else echo '尚未部署：找不到 API Key。' >&2; exit 1; fi\n"
