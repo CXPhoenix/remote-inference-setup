@@ -33,6 +33,8 @@ def test_preflight_leaves_no_file_on_the_remote_host(host_a, client_key):
         ).stdout.decode()
         return {line for line in diff.splitlines() if line[2:].startswith(watched)}
 
+    # 第一次 SSH 登入時系統自己會寫檔，先用不寫檔的 key 登入一次。
+    risu("key", *ssh_options(host_a, client_key))
     before = changed()
     risu("preflight", *ssh_options(host_a, client_key))
 

@@ -284,3 +284,5 @@ Two votes agree, Codex agrees after changes. Decided by the master under the use
 - Changed in text: C-05 and the limit on paths and names above; the security report.
 - Not changed: `files_holding` does not look at the exit status of its search; the same search finds the key files,
   which shows that it works.
+- `test_preflight_leaves_no_file_on_the_remote_host` logs in once before it compares, so it no longer depends on the
+  order of the tests.
