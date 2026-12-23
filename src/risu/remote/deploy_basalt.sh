@@ -13,7 +13,7 @@
 set +x
 set -Eeuo pipefail
 umask 077
-# API Key 不 export：腳本啟動的程式拿不到它。
+# API Key 不 export：不經環境變數傳給腳本啟動的程式。
 export -n API_KEY
 
 ACTION="${1:-deploy}"

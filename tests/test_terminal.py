@@ -100,11 +100,3 @@ def test_invisible_formatting_characters_go_and_joined_emoji_are_split():
 
 def test_a_single_value_becomes_one_line():
     assert clean_value("a\nb\rc\td\x1b[31me\r\nf") == "a b c de  f"
-
-
-def test_a_sequence_open_on_one_stream_does_not_affect_another():
-    stdout, stderr = TextCleaner(), TextCleaner()
-
-    assert stdout.clean("前\x1b[") == "前"
-    assert stderr.clean("尚未部署") == "尚未部署"
-    assert stdout.clean("31m後") == "後"

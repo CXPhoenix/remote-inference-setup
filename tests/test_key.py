@@ -166,6 +166,15 @@ def test_the_services_and_risu_key_use_the_key_without_the_blanks_around_it(new_
     container, host = machine.container, ssh_options(machine, client_key)
     app, _ = _SERVED[engine]
     before = _deploy(machine, client_key, engine)
+    if engine == "llama.cpp":
+        # 設定相同的 deploy：Key 沒有改就不重啟引擎，改過就讓服務換成新的 Key。
+        running = pids_named(container, "llama-server")
+        _deploy(machine, client_key, engine)
+        assert pids_named(container, "llama-server") == running
+        _overwrite(machine, f"{app}/secrets/api-key.txt", f"{_PLAIN}\n".encode())
+        assert _deploy(machine, client_key, engine) == _PLAIN
+        assert [gateway_status(container, "/v1/models", key) for key in (_PLAIN, before)] == ["200", "401"]
+        before = _PLAIN
     padded = b"\r\n  \n \t" + _DIGITS.encode() + b" \t\r\n"
     _overwrite(machine, f"{app}/secrets/api-key.txt", padded)
 

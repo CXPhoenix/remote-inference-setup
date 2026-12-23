@@ -100,7 +100,7 @@ llama.cpp and vLLM and the one for Basalt.
 | 5 | CLI, container (existing first-deployment test) | A first `deploy` shows no key and says how to get it | llama.cpp, vLLM, Basalt | AC-42; matrix 8, row 1 | Neither the API Key nor the internal key in the output of `deploy`, `status`, `preflight` after the deployment, and `stop`; the `risu key` command in the completion message works. One assertion in the existing test of `tunnel` |
 | 6 | CLI, container with a v0.1.0 Deployment | The commands of this version work on it, show no key and leave it as it was | llama.cpp, vLLM, Basalt: `status`, `verify`, `key`, `deploy` with equal settings, `restart`, `switch`, a failing `switch`, `stop`, `key` | AC-42; "a healthy v0.1.0 Deployment keeps working"; matrix 8, row 1 | Key file byte-identical after every step; Gateway accepts the key after `restart` and `switch`; working `risu key` command after `deploy`, `switch` and `restart`; a model path that contains the key (vLLM: also the internal key) is shown without it, where the model exists (llama.cpp, vLLM) and where it does not; the path contains U+202E |
 | 7 | CLI, container | Text from logs and replies shows no key and stays useful | Basalt, one test: a reply without `choices`, then an engine that ends while loading | AC-42 (failure) | A key without `sk-`, an earlier generated key, and a key across the position where the reply is shortened; the reason for the failure is still shown |
-| 8 | CLI, container | Gateway, engine and `risu key` use the same trimmed value; an unusable file changes nothing | llama.cpp, vLLM and Basalt for the trimmed value; llama.cpp and Basalt for the unusable file | D5; AC-42; AC-43 | A key of digits with CRLF, blanks and an empty first line around it: `restart` succeeds and leaves the file as it is; Gateway and engine port answer 200 to the trimmed value and 401 without a key, to a wrong key and to the value before the change; vLLM's engine port refuses the API Key. Every file under `/workspace` that contains the key is an expected one, owned by root, mode 600; after `stop` the engine's copy is gone. Unusable file (two lines, another character, a folder, a read error): `verify`, `restart` and `switch` exit 1 with one message that names the key file, without a chat request or a download; process ids, key file, saved settings and Gateway configuration unchanged; services still accept the key they started with. A new key for an existing Basalt Deployment without a key file is announced |
+| 8 | CLI, container | Gateway, engine and `risu key` use the same trimmed value; an unusable file changes nothing | llama.cpp, vLLM and Basalt for the trimmed value; llama.cpp and Basalt for the unusable file | D5; AC-42; AC-43 | A key of digits with CRLF, blanks and an empty first line around it: `restart` succeeds and leaves the file as it is; Gateway and engine port answer 200 to the trimmed value and 401 without a key, to a wrong key and to the value before the change; vLLM's engine port refuses the API Key. Every file under `/workspace` that contains the key is an expected one, owned by root, mode 600; after `stop` the engine's copy is gone. Unusable file (two lines, another character, a folder, a read error): `verify`, `restart` and `switch` exit 1 with one message that names the key file, without a chat request or a download; process ids, key file, saved settings and Gateway configuration unchanged; services still accept the key they started with. In llama.cpp, `deploy` with equal settings leaves the engine's process alone while the key is the same, and brings the services to the new key when the file was changed. A new key for an existing Basalt Deployment without a key file is announced |
 
 Changes in the test base: the llama.cpp and Basalt stand-ins read the key file as their pinned sources do (llama.cpp
 b12864 `common/arg.cpp`, Basalt v0.10.0 `serve/security.py`); two stand-in behaviours, one that writes a text to the
@@ -142,8 +142,14 @@ Known gaps:
 - No test: hiding in the output of `caddy validate` and in the excerpt of the Gateway's log (the real Caddy wrote no key
   there), the copy that cannot be written, a key file changed during a download, and `curl` ignoring the host's
   configuration file.
-- Output of third-party installers and tools is cleaned of control characters but not searched for keys; they are not
-  given one.
+- No test: the engine's copy of the key when a failed change returns to the earlier model; T-0016 and T-0018.
+- If the key file was changed and a `switch` then fails after the services were stopped, Gateway and Inference Engine can
+  hold different keys after the return to the earlier model; `risu restart` settles it. Known from reading the code, not
+  measured. T-0018.
+- A Deployment made by v0.1.0 and not yet restarted by this version has no copy of the key, so `deploy` with equal
+  settings does not notice a changed key file there; `risu restart` does.
+- Output of third-party installers and tools is cleaned of control characters but not searched for keys. They are not
+  given one, except `curl`, which makes the requests of `verify` (T-0003).
 - Nginx and the class roster cannot be reached through the CLI.
 - How the real engines read the file is taken from their pinned sources; no real engine was run.
 - Until T-0020, `risu key` names `risu restart` for a file that `restart` cannot repair yet.
@@ -151,11 +157,12 @@ Known gaps:
 ### 2026-12-23 — implementation done, coverage report
 
 `uv run pytest -n 4 --cov=risu --cov-report=term-missing --durations=15` on the tree of the commit that adds this
-version: exit status 0, 211 passed in 4 min 15 s. This is not the final gate, which runs without `-n`.
+version (038154d): exit status 0, 211 passed in 4 min 15 s. After the review of that commit one condition and its test
+were added and one test removed; the affected tests were run again. The final gate runs everything, without `-n`.
 
 | Seam | Tests | Measured coverage | Acceptance criterion | Uncovered, and why |
 |---|---|---|---|---|
-| Function that cleans remote text (row 1) | `test_terminal.py`, 116 | `terminal.py` 100% | AC-50 | — |
+| Function that cleans remote text (row 1) | `test_terminal.py`, 115 | `terminal.py` 100% | AC-50 | — |
 | CLI against a container and against an SSH server in the test process (rows 2, 3) | `test_remote_text.py`, 7; `test_parse.py`, 9 | `preflight.py` 100%, `transport.py` 98%, `cli.py` 91% | AC-50 | `cli.py` 159 and 209 (a script asks the terminal), 174 (a check is missing from the report), 303 (local SSH settings unusable), 318-319 (Ctrl+C outside `tunnel`), 49-50 and 324 (not installed, run as a module); `transport.py` 113 and 178 (local settings; connection lost without an exit status) |
 | `risu key` (row 4) | `test_key.py`, 5 | `deploy.py` 82%; `read_key` completely | AC-43, AC-45 (`risu key`), D5 | — |
 | First `deploy` (row 5) | `test_deployment.py`, 3; `tunnel` in `test_basalt.py` | Python as above; the remote scripts are not measured | AC-42 | `prepare` (`cli.py` 223-228, `deploy.py` 219-231): no test runs it; T-0006 brings its tests |
@@ -193,9 +200,9 @@ ids are those of the reviewers' reports, which are not committed; the text of ea
 | Second reading of the key file by the llama.cpp start (S-10, F10, R-10); a copy that cannot be removed (R-9); wording of some messages (R-6 to R-8, F6); path in the answer of `risu key` (S-11); missing cases (T1, T2, T5, T6) | Left: states nobody meets in practice, or covered by the same check |
 | Only whole keys are hidden, short keys, invisible characters outside category Cf (S-07, S-08, S-15) | Not defects: decided design or allowed by AC-50 |
 | Leftover temporary files in root's own folders (S-13) | Not a defect |
-| `stop` runs beside another operation (R-13, M-5) | T-0005 |
-| Keys in arguments, the process check before a key is sent (M-1, M-2) | T-0003 and T-0007 |
-| Owner and mode of the folders below `/workspace` (M-3) | Second epic, noted by the master |
+| R-13, M-5 | T-0005 |
+| M-1, M-2 | T-0003 and T-0007 |
+| M-3 | Not part of this ticket; noted by the master |
 | Quoting of printed commands for `cmd.exe` (F12) | Noted by the master for later |
 | Texts (A2, A3, A5, A6, A9, A12, A13) | Corrected |
 | Approval by the master instead of the user (A14) | Unchanged: rests on the user's advance acceptance, recorded here |
@@ -204,3 +211,20 @@ ids are those of the reviewers' reports, which are not committed; the text of ea
 The reduction took this ticket from 387 to 292 added lines in the product and README, from 1142 to 800 in the tests, and
 from 34 to 18 test cases that start a container. Left for later, noted by the lean review: a shorter cleaner in
 `terminal.py` with fewer test variants, and one v0.1.0 deployment per engine instead of two.
+
+### 2026-12-23 — review of the final change
+
+Reviewed: `579f3d5..038154d`, by one new independent reviewer for requirements, security and size. No high-severity
+finding, no path found on which a key reaches the output of another command than `risu key`. Decided by the master under
+the user's advance acceptance of 2026-12-22:
+
+| Finding | Decision |
+|---|---|
+| llama.cpp: `deploy` with equal settings after the key file was changed (F1) | Fixed: the engine is restarted when its copy differs from the key file. Test in row 8, first seen to fail |
+| Rows about other tickets (F2) | Reduced to the ticket numbers |
+| Security report (F3) | Committed with this version |
+| Return to the earlier model (F4) | Known gap |
+| Two inaccurate sentences (F5) | Corrected |
+| Quoting for `cmd.exe` (F6) | Not in this ticket |
+| A test that proved nothing (F7) | Removed |
+| Further tidying of about 20 lines | Not done |
