@@ -68,7 +68,8 @@ def test_status_before_any_deployment_reports_it_and_exits_1(host_a, client_key)
 
 def test_deploy_passes_the_model_path_to_the_remote_script(fresh_host_b, client_key):
     # 登入 shell 把 token 變數設成唯讀的主機，腳本一樣上傳得了。
-    in_host(fresh_host_b.container, "sed", "-i", "1i readonly HF_TOKEN=hf_madeup_host", "/root/.bashrc")
+    name = fresh_host_b.container
+    in_host(name, "sed", "-i", "1i readonly HF_TOKEN=hf_madeup_host; touch /root/bashrc-was-read", "/root/.bashrc")
 
     code, out, err = risu(
         "deploy", *ssh_options(fresh_host_b, client_key), "--model-path", "/models/missing.gguf"
@@ -79,6 +80,8 @@ def test_deploy_passes_the_model_path_to_the_remote_script(fresh_host_b, client_
     assert code == 1, out + err
     assert "llama.cpp 缺少參數" in out + err
     assert "deploy 沒有完成" in err
+    # 前提：登入 shell 真的執行了那一行。
+    in_host(name, "test", "-e", "/root/bashrc-was-read")
 
 
 def test_deploy_rejects_both_model_sources_before_connecting(client_key):

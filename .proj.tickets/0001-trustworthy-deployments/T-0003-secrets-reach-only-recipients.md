@@ -86,14 +86,15 @@ Decisions, on the same authority:
    or `HUGGING_FACE_HUB_TOKEN`; both names are treated alike there. Order: the Operator's, the host's `HF_TOKEN`,
    the host's `HUGGING_FACE_HUB_TOKEN`; it is handed to the download as `HF_TOKEN`. The upload command and the script of `risu key` begin by unsetting both.
 3. `ENV_PRELUDE` takes both names out of the environment; `run_action` puts them back only for `deploy` and
-   `switch`.
+   `switch` (narrowed in stage 6, P-06).
 4. Basalt: the token goes through stdin to the Python inside `uv tool run`, which then becomes the download by a
    real `exec`. uv has the token neither in its arguments nor in its environment. Without a token the variable is
    not set.
 5. The one `manager.py` process that downloads gets the token and takes it out of `os.environ` before it starts
    anything. `/proc/<pid>/environ` of that process shows it until the process ends; AC-49 allows this for the
    RISU processes that hand the token on.
-6. The file of the internal vLLM key gets mode 600 whenever it is read, like the API Key.
+6. The file of the internal vLLM key gets mode 600 whenever it is read, like the API Key (since stage 6, R-07: when
+   its mode is wider).
 7. Whether a running service process meets AC-49 before a `deploy` with equal settings belongs to AC-05
    (T-0016, T-0017).
 8. Blanks and line ends around the token are removed. Basalt's requests to loopback use
@@ -146,11 +147,12 @@ Changed in the product:
 
 - Basalt takes its own variables that hold the token or a reply out of the environment too, so a variable of the
   same name on the Remote Host changes nothing (P-01).
-- The Remote Host's token goes to the scripts only when a model is to be downloaded from Hugging Face; not for a
-  local model and not for `deploy` with the saved settings (P-06).
+- The Remote Host's token goes to the scripts only when the command names a model on Hugging Face; not for a local
+  model and not for `deploy` with the saved settings (P-06). The script finds out on the Remote Host whether that
+  model still has to be downloaded; only the `manager.py` that downloads gets the token.
 - Without a token, Basalt downloads with the same command as before this ticket (R-02, R-04, R-05, R-09, R-11).
 - Line ends are removed anywhere in a token; a token with another blank or control character inside is refused
-  with exit 1 before any request (R-03, P-14).
+  with exit 1 before any request to the model repository (R-03, P-14).
 - Warnings that the download library prints itself are free of the token (P-05).
 - The upload works when the login shell keeps the token variables read-only (R-01). Such a variable stays visible
   to the upload commands: the host set it so before RISU has control.
@@ -179,6 +181,32 @@ Known limits:
 - Measured with Bash 4.4.20, 5.0.17 and 5.2.21: names that are not set, trimming, hiding the token; with curl
   7.58.0 and 8.5.0: the request to loopback with the key. Not measured: Bash before 4.4, curl 7.29, login shells
   other than Bash, other uv versions.
-- Row 4 now has two or more steps per engine and covers the coverage gap "a token with a blank inside" together
-  with row 3; row 7 includes `switch`. No test looks at a script's own removal of a line end inside a token (the
-  CLI removes it first) or at the environment of a download without a token.
+- A token with a blank inside is covered by row 3 for the Operator's token. Without a test: a control character
+  inside, a blank inside the host's own token, a script's own removal of a line end inside a token (the CLI removes
+  it first), the environment of a download without a token, and that a mode narrower than 600 is left alone (R-07).
+
+### 2026-12-23 — review of the corrections and stage 7, dispositions
+
+A fresh reviewer compared 4b0e9a3 with 2a28bcc (14 findings, F), another listed security candidates (20, C), a
+third checked them independently (4 more, N). None high. Every disposition is decided by the master under the
+user's advance acceptance of 2026-12-22; the user has not reviewed them. Security report:
+[security-T-0003.md](../../.proj.specs/0001-trustworthy-deployments/review/security-T-0003.md).
+
+- Changed in the product: `verify` prints no part of the API Key whatever the key file looks like (C-04); a Remote
+  Host whose shells print commands or export every variable changes nothing for the token (C-12, N-3).
+- Changed in tests and text: F-01, F-05, F-06, F-07, F-09, F-11, F-12, F-13, F-14. F-08: the output of the
+  measurements is kept with the session. F-10: the full run follows the merge with T-0002.
+- With the merge of T-0002: C-01, N-1, N-2.
+- Left as it is: F-03, F-04, C-02, C-05, C-10, C-11, C-15, C-16, C-18, C-19, C-20, N-4. Owned by other tickets or by
+  the next epic: C-03, C-06 to C-09, C-13, C-14, C-17.
+
+More known limits:
+
+- Model settings that exist only in the Remote Host's own environment do not bring the host's token along (F-02); the
+  CLI does not offer this way.
+- Warnings of the download library are free of the token at its default log level (F-03).
+- With dash as root's login shell and a read-only token variable, the upload fails (F-12, measured).
+- uv has the token neither in its arguments nor in its environment. If it has to build a package from source, that
+  build shares stdin with the download (C-05); all packages it needs here are wheels.
+- A token is hidden where it appears as it is; a repository that sends back another spelling of what it received
+  is outside this promise (C-01).

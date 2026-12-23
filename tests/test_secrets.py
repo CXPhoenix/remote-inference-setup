@@ -114,6 +114,11 @@ def _check_key_files(container: str, keys: list[str], expected) -> list[str]:
     return list(found)
 
 
+def _pieces(secret: str, length: int = 16) -> list[str]:
+    """秘密的每一段連續 length 個字元。"""
+    return [secret[at : at + length] for at in range(len(secret) - length + 1)]
+
+
 def _arguments_holding(processes, secrets) -> list[tuple[str, int]]:
     """任何一個參數含有秘密的程序：只回報程式名稱與參數位置，不帶出秘密。"""
     return [
@@ -198,6 +203,11 @@ def test_keys_reach_only_their_recipients(
         _check_key_files(name, keys, key_files)
         assert in_host(name, "stat", "-c", "%a", *folders).split() == [b"700"] * len(folders), folders
         running = snapshot(name)
+        # Key 檔開頭多了空行：驗證成不成功都不印出 Key，連一段也沒有（訊息可能折行）。
+        in_host(name, "sed", "-i", "1s/^/\\n/", key_files[0])
+        assert in_host(name, "cat", key_files[0]).startswith(f"\n{key}".encode())
+        code, out, err = risu("verify", *host)
+        assert not [part for part in _pieces(key) if part in out + err], code
         run("stop")
         execs = recording.finish()
 
@@ -431,8 +441,8 @@ _HOST_TOKENS = [
     pytest.param(
         "vllm",
         [
-            (_BOTH, "deploy", "repo", _TOKEN, _TOKEN),
-            (_BOTH, "switch", "older", None, _HOST_TOKEN),
+            (_BOTH, "deploy", "repo", None, _HOST_TOKEN),
+            (_BOTH, "switch", "older", _TOKEN, _TOKEN),
         ],
         id="vllm",
     ),
@@ -449,8 +459,13 @@ def _set_host_tokens(container: str, variables: dict[str, str]) -> None:
 @pytest.mark.parametrize("engine, phases", _HOST_TOKENS)
 def test_the_hosts_own_token_reaches_only_the_download_step(new_host, client_key, engine, phases):
     repo, file, checks, services, _ = _BY_ENGINE[engine]
-    # 主機匯出過和腳本變數同名的變數，token 的去向也不變。
-    unrelated = {"HUB_TOKEN": "unrelated"} if engine == "basalt" else {}
+    unrelated = {}
+    if engine != "llama.cpp":
+        # 主機讓每個 Bash 都印出執行的指令並匯出所有變數，token 的去向也不變。
+        unrelated["SHELLOPTS"] = "allexport:verbose:xtrace"
+    if engine == "basalt":
+        # 主機匯出過和腳本變數同名的變數時也一樣。
+        unrelated |= {"HUB_TOKEN": "unrelated", "reply": "unrelated"}
     machine = new_host("--cap-add", "SYS_PTRACE", environment={**phases[0][0], **unrelated})
     name, host = machine.container, ssh_options(machine, client_key)
     source = ["--engine", engine, "--repo", repo] + (["--file", file] if file else [])
@@ -511,7 +526,7 @@ def test_the_hosts_own_token_reaches_only_the_download_step(new_host, client_key
             # 沒有東西要下載：RISU 啟動的程序都沒有 token。
             assert during and not downloads, [p.args for p in downloads]
             held = {p.args for token in tokens for p in _holding(during, token)}
-            assert all(map(_started_before_risu_has_control, held)), held
+            assert held and all(map(_started_before_risu_has_control, held)), held
             continue
         assert downloads, (command, model, [p.args for p in during])
         for download in downloads:
@@ -527,6 +542,8 @@ def test_the_hosts_own_token_reaches_only_the_download_step(new_host, client_key
         assert _seen(execs, "uv", "pip", "install", "vllm=="), [p.args for p in execs]
 
     assert not _arguments_holding(processes, tokens)
+    # 引擎的回應內容也不進任何程序的環境。
+    assert not [p.args for text in ('"loaded"', '"choices"') for p in _holding(processes, text)]
     assert not [output for output in outputs if any(token in output for token in tokens)]
     # /etc/environment 是主機原本就放 token 的地方。
     assert set(files_holding(name, tokens)) == {"/etc/environment"}

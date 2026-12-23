@@ -14,8 +14,7 @@
 set +x
 set -Eeuo pipefail
 umask 077
-# token 只給模型下載步驟，不讓這支腳本啟動的其他程序繼承。後兩個是本腳本自己的變數：
-# 主機若匯出過同名的變數，之後指定的值（函式裡的 local 也一樣）會跟著匯出。
+# token 只給模型下載步驟；這四個變數都只留在這支腳本裡，不交給它啟動的程序。
 export -n HF_TOKEN HUGGING_FACE_HUB_TOKEN HUB_TOKEN reply
 
 ACTION="${1:-deploy}"
@@ -178,8 +177,9 @@ verify() {
   local port="$1" name="$2" body reply
   body="{\"model\":\"$name\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the word ready.\"}],\"max_tokens\":32,\"reasoning_effort\":\"none\"}"
   # Key 由管線交給 curl：不進參數，也不用 here-string（舊版 Bash 會為它寫暫存檔）。
+  # -fsS 要在 -K 之前，curl 讀設定時才不出聲。
   reply="$(printf 'header = "Authorization: Bearer %s"\n' "$(cat "$KEY")" \
-    | loopback_curl -K - -fsS --max-time "$REPLY_LIMIT" "http://127.0.0.1:$port/v1/chat/completions" \
+    | loopback_curl -fsS -K - --max-time "$REPLY_LIMIT" "http://127.0.0.1:$port/v1/chat/completions" \
       -H 'Content-Type: application/json' -d "$body")" \
     || fail '驗證失敗：/v1/chat/completions 沒有成功回應。請看 '"$LOG"
   [[ "$reply" == *'"choices"'* ]] || fail "驗證失敗：回應不含 choices：${reply:0:300}"
