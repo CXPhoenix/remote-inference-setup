@@ -2,7 +2,7 @@
 
 ![RISU：松鼠用筆電操作，尾巴化為發光的網路線，接上遠端的伺服器機櫃。](docs/assets/banner.jpg)
 
-[![License: MIT](https://img.shields.io/github/license/CXPhoenix/remote-inference-setup)](LICENSE)
+[![License: MIT](https://img.shields.io/github/license/CXPhoenix/risu-llm)](LICENSE)
 [![Status: planning](https://img.shields.io/badge/status-v0.1.0-blue)](AGENTS.md#project-charter)
 [![Python 3.14+](https://img.shields.io/badge/Python-3.14%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![uv](https://img.shields.io/badge/managed_with-uv-DE5FE9?logo=uv&logoColor=white)](https://docs.astral.sh/uv/)
@@ -27,7 +27,7 @@ v0.1.0 只有 CLI。遠端主機需要 Linux x86_64、NVIDIA GPU 與 root 權限
 ssh -p 連接埠 root@主機
 
 # 1. 安裝
-uv tool install git+https://github.com/CXPhoenix/remote-inference-setup
+uv tool install git+https://github.com/CXPhoenix/risu-llm
 
 # 2. 檢查主機是否符合條件（不會改動主機）；其他引擎加 --engine vllm 或 --engine basalt
 risu preflight <host>

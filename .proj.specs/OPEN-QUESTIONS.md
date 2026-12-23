@@ -92,8 +92,8 @@ behind that call, and the condition that should bring it back. Terms follow
 - **Evidence:** `risu` on PyPI belongs to an unrelated tool for checking Linux systems, last released in
   2024. `risu-llm` and `remote-inference-setup` were free on 2026-12-23; a name is only certain once
   published.
-- **Still open:** whether the unrelated tool also installs a command called `risu`, and whether the GitHub
-  repository gets another name.
+- **Done:** the GitHub repository was renamed to `CXPhoenix/risu-llm` on 2026-12-23, on the user's order.
+- **Still open:** whether the unrelated tool also installs a command called `risu`.
 - **Revisit when:** the first release on PyPI is prepared. The rename has to land before it.
 
 ## Local execution without SSH
