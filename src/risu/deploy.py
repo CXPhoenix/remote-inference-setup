@@ -76,6 +76,8 @@ def model_settings(
     for value, option in ((model_path, "--model-path"), (file, "--file")):
         if value and extension and not value.endswith(extension):
             raise ValueError(f"{engine} 的 {option} 必須是 {extension} 檔")
+    if name and re.fullmatch(r"sk-[A-Za-z0-9_-]{32,}", name.strip()):
+        raise ValueError("--name 是模型名稱，給的值看起來像 API Key")
     # v0.1.0 只支援 x86_64；參考腳本以這個變數核對 Remote Host 的架構。
     settings: dict[str, str] = {"EXPECTED_CPU_ARCH": "amd64"}
     if engine != "basalt":

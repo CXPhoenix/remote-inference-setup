@@ -69,7 +69,7 @@ held back and while the services run.
 | # | Seam | Test intent | Scope | Acceptance criterion | Boundary conditions |
 |---|---|---|---|---|---|
 | 0 | Test tool: exec record | Every exec is noted and the followed program behaves as before. Misses a process that never calls exec; its arguments are its parent's | 1 | supports AC-46, AC-49 | very short process; program with threads; several execs in a row; exit status; end by SIGTERM |
-| 1 | CLI, processes | `deploy`, `preflight`, `verify`, `status`, `key`, `switch`, `restart`, `stop`: no argument contains the API Key or the internal key. Misses worker processes of a real engine | E3, local model | AC-46 | reply held back; vLLM supervisor and its child; the two vLLM keys are read, not empty and different |
+| 1 | CLI, processes | `deploy`, `preflight`, `verify`, `status`, `key`, `switch`, `restart`, `stop`: no argument contains the API Key or the internal key. Misses worker processes of a real engine | E3, local model | AC-46 | reply held back; vLLM supervisor and its child; the two vLLM keys are read, not empty and different; a key given as `--name` is refused before connecting, exit 2, and not repeated (`tests/test_cli.py`) |
 | 2 | CLI, processes, model repository | Private repository: only RISU's scripts and the download process have the token; installation steps, checks and services do not; no argument, output or file has it | E3 | AC-49 | download held back; look-up of the commit; `switch --revision`; `restart`; token with line ends |
 | 3 | CLI, output | A token with a blank inside, and one that the model repository refuses and repeats in its error: exit 1, a clear message, output and files are free of it | in the containers of row 2 | AC-49 | the same Deployment then succeeds with the right token |
 | 4 | CLI, processes | The Remote Host's own environment has a token under either name: the download works, and only the download step and RISU's scripts for it have the token. The shells the host starts before RISU has control are exempt | 2 (llama.cpp, Basalt) | AC-49 | both names, `HF_TOKEN` first; only `HUGGING_FACE_HUB_TOKEN`; the Operator's token wins; a local model; `prepare`, `preflight`, `key`, upload |
@@ -206,8 +206,10 @@ More known limits:
   CLI does not offer this way.
 - Warnings of the download library are free of the token at its default log level (F-03).
 - With dash as root's login shell and a read-only token variable, the upload fails (F-12, measured).
-- uv has the token neither in its arguments nor in its environment. If it has to build a package from source, that
-  build shares stdin with the download (C-05); all packages it needs here are wheels.
+- uv has the token neither in its arguments nor in its environment. A uv that has to build a package from source is
+  outside this promise (C-05).
+- RISU itself puts no key into an argument. A path or name given by the Operator is passed on as it is, even if a key
+  is a part of it; only a `--name` that as a whole looks like a key made by RISU is refused.
 - A token is hidden where it appears as it is; a repository that sends back another spelling of what it received
   is outside this promise (C-01).
 
@@ -271,3 +273,14 @@ missed). It replaces the table of stage 5; the final gate runs again without `-n
 Missed lines: `cli.py` 49-50, 159, 174, 209, 227-228, 303, 318-319, 324; `deploy.py` 42, 70, 72, 78, 85, 101, 103,
 105, 144, 226-229; `transport.py` 116, 181. None was added by this ticket. The installation steps that the
 containers never reach are listed under stage 5.
+
+### 2026-12-23 — review committee on e837c61, and its dispositions
+
+Two votes agree, Codex agrees after changes. Decided by the master under the user's advance acceptance of
+2026-12-22. The final gate on e837c61 was stopped unfinished, because the product changes.
+
+- Changed: a `--name` that as a whole has the form of a key made by RISU is refused before connecting (AC-46), with
+  one test, red first.
+- Changed in text: C-05 and the limit on paths and names above; the security report.
+- Not changed: `files_holding` does not look at the exit status of its search; the same search finds the key files,
+  which shows that it works.
