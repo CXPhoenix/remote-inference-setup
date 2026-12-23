@@ -23,11 +23,11 @@ key` when they finish. All remote text that RISU prints is free of control chara
 
 Brackets name the part of a criterion that this ticket delivers; other tickets deliver the rest.
 
-- [ ] AC-42
-- [ ] AC-43
-- [ ] AC-50
-- [ ] AC-45 (`risu key` with an unusable key file)
-- [ ] A healthy v0.1.0 Deployment of each Inference Engine keeps working.
+- [x] AC-42
+- [x] AC-43
+- [x] AC-50
+- [x] AC-45 (`risu key` with an unusable key file)
+- [x] A healthy v0.1.0 Deployment of each Inference Engine keeps working.
 
 Matrix rows (counted from the top of each section, header excluded): section 1: 60, 65, 66; section 8: 1;
 section 9: 5, 6.
@@ -138,6 +138,8 @@ Limits of hiding keys in messages:
   more characters in the script for llama.cpp and vLLM (the shortest internal key it accepts), at least 40 in the one for
   Basalt. An earlier key that was written by hand cannot be known.
 - A very short key hides the same letters everywhere, which makes messages hard to read.
+- In a path, `sk-` followed by 32 or more such characters is hidden too, for example in `disk-<uuid>`. That only makes the
+  message harder to read.
 
 Known gaps:
 
@@ -260,3 +262,31 @@ the user's advance acceptance of 2026-12-22:
 | A missing or empty key file of Basalt, in the part for the user | Added |
 | Paths shown by `preflight`; the stored answer of `verify` | Not changed, known gaps: the first needs a key written into a folder name, the second is as in v0.1.0 with the permissions of the key file |
 | Order of joining lines and cleaning in a single value of the CLI | Not changed: at most less text is shown, no control character stays |
+
+### 2026-12-23 — final gate
+
+Released by the master for deb1fdff720c461f9bb58425f46b8c62bbda337f, which contains `main` at eb06bdd; clean tree before
+and after. Command: `uv run pytest --cov=risu --cov-report=term-missing`. Exit status 0.
+
+```text
+platform win32 -- Python 3.14.11, pytest-9.2.0, pluggy-1.7.0
+collected 210 items
+
+Name                    Stmts   Miss  Cover   Missing
+-----------------------------------------------------
+src\risu\__init__.py        0      0   100%
+src\risu\cli.py           176     15    91%   49-50, 159, 174, 209, 223-228, 303, 318-319, 324
+src\risu\deploy.py        105     19    82%   42, 70, 72, 78, 85, 92, 94, 99, 101, 103, 142, 219-231
+src\risu\preflight.py      39      0   100%
+src\risu\terminal.py       53      0   100%
+src\risu\transport.py      82      2    98%   113, 178
+-----------------------------------------------------
+TOTAL                     455     36    92%
+======================= 210 passed in 785.28s (0:13:05) =======================
+```
+
+The figures and line numbers equal those of the coverage report table above, which therefore stands. All five acceptance
+criteria are checked for llama.cpp, vLLM and Basalt within the parts this ticket delivers; what the tests do not cover is
+listed under "Known gaps".
+
+READY TO MERGE at deb1fdff720c461f9bb58425f46b8c62bbda337f
