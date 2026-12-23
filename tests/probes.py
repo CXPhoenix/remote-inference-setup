@@ -16,15 +16,11 @@ def in_host(container: str, *command: str, input: bytes | None = None) -> bytes:
 
 
 def _curl(container: str, key: str | None, *arguments: str) -> bytes:
-    """容器裡的 curl。Key 由 stdin 傳入（-H @-），不出現在任何程序的參數裡。
-
-    一律直連，不讀容器裡的 ~/.curlrc：探測要看的是服務本身。
-    """
-    curl = ("curl", "-q", "--noproxy", "*")
+    """容器裡的 curl，不讀 ~/.curlrc。Key 由 stdin 傳入（-H @-），不出現在任何程序的參數裡。"""
     if key is None:
-        return in_host(container, *curl, *arguments)
+        return in_host(container, "curl", "-q", *arguments)
     header = f"Authorization: Bearer {key}\n".encode()
-    return in_host(container, *curl, "-H", "@-", *arguments, input=header)
+    return in_host(container, "curl", "-q", "-H", "@-", *arguments, input=header)
 
 
 def gateway_status(container: str, path: str, key: str | None = None) -> str:
@@ -56,50 +52,12 @@ def listening_ports(container: str) -> set[int]:
     return {int(row[1].rsplit(":", 1)[1], 16) for row in rows if row[3] == "0A"}
 
 
-# 秘密由 stdin 讀入，不出現在任何參數裡。
-_FILES_HOLDING = """
-import json, os, stat, sys
-
-secrets = [secret.encode() for secret in json.load(sys.stdin)]
-overlap = max(map(len, secrets)) - 1
-
-
-def holds(path):
-    with open(path, "rb") as file:
-        tail = b""
-        while chunk := file.read(1 << 20):
-            data = tail + chunk
-            if any(secret in data for secret in secrets):
-                return True
-            tail = data[-overlap:]
-    return False
-
-
-def fail(error):
-    raise error
-
-
-found = {}
-for folder, folders, files in os.walk("/", onerror=fail):
-    if folder == "/":
-        folders[:] = [name for name in folders if name not in ("proc", "sys")]
-    for name in files:
-        path = os.path.join(folder, name)
-        info = os.lstat(path)
-        if stat.S_ISREG(info.st_mode) and holds(path):
-            found[path] = (stat.S_IMODE(info.st_mode), info.st_uid)
-print(json.dumps(found))
-"""
-
-
-def files_holding(container: str, secrets: list[str]) -> dict[str, tuple[int, int]]:
-    """容器裡內容含任一秘密的檔案：路徑對應 (權限, uid)。
-
-    只看一般檔案，略過 /proc 與 /sys。讀不到的檔案是錯誤。
-    """
+def files_holding(container: str, secrets: list[str]) -> dict[str, tuple[str, str]]:
+    """容器裡內容含任一秘密的檔案：路徑對應 (權限, uid)。略過 /proc 與 /sys；秘密由 stdin 傳入。"""
     assert all(secrets), "要找的秘密不可以是空的"
-    output = in_host(container, "python3", "-c", _FILES_HOLDING, input=json.dumps(secrets).encode())
-    return {path: tuple(held) for path, held in json.loads(output).items()}
+    find = "grep -rlF -f - --exclude-dir=proc --exclude-dir=sys / | xargs -rd '\\n' stat -c '%a %u %n'"
+    output = in_host(container, "sh", "-c", find, input="\n".join(secrets).encode()).decode()
+    return {path: (mode, uid) for mode, uid, path in (line.split(" ", 2) for line in output.splitlines())}
 
 
 _BEHAVIOUR = "/opt/risu-test/behaviour"
@@ -115,7 +73,7 @@ def clear_behaviour(container: str, name: str) -> None:
 
 
 def events(container: str, stand_in: str) -> list[dict]:
-    """替身的事件紀錄；stand_in 是 llama-server、vllm、basalt、hub 或 recorder。"""
+    """替身的事件紀錄；stand_in 是 llama-server、vllm、basalt 或 hub。"""
     log = in_host(container, "cat", f"/opt/risu-test/log/{stand_in}.jsonl").decode()
     return [json.loads(line) for line in log.splitlines()]
 

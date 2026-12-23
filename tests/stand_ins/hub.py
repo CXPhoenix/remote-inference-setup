@@ -47,9 +47,8 @@ class Handler(BaseHTTPRequestHandler):
         """記下這個請求；private 行為檔開著而 token 不相符時回 401 並回傳 False。"""
         wanted = behaviour("private")
         given = self.headers.get("Authorization", "").removeprefix("Bearer ")
-        matches = wanted is not None and hashlib.sha256(given.encode()).hexdigest() == wanted
-        record("hub", event, method=self.command, token=matches)
-        if wanted is None or matches:
+        record("hub", event, method=self.command)
+        if wanted is None or hashlib.sha256(given.encode()).hexdigest() == wanted:
             if given and behaviour("repeat-token") is not None:
                 self.warning = [("X-HF-Warning", f"token; Received token: {given}")]
             return True

@@ -70,12 +70,12 @@ held back and while the services run.
 |---|---|---|---|---|---|
 | 0 | Test tool: exec record | Every exec is noted and the followed program behaves as before. Misses a process that never calls exec; its arguments are its parent's | 1 | supports AC-46, AC-49 | very short process; program with threads; several execs in a row; exit status; end by SIGTERM |
 | 1 | CLI, processes | `deploy`, `preflight`, `verify`, `status`, `key`, `switch`, `restart`, `stop`: no argument contains the API Key or the internal key. Misses worker processes of a real engine | E3, local model | AC-46 | reply held back; vLLM supervisor and its child; the two vLLM keys are read, not empty and different |
-| 2 | CLI, processes, model repository | Private repository: only RISU's scripts and the download process have the token; installation steps, checks and services do not; no argument, output or file has it | E3 | AC-49 | download held back; look-up of the commit; `--revision`; `switch`; `restart`; token with a line end |
-| 3 | CLI, output | A model repository refuses the token and repeats it in its error: exit 1, output and files are free of it | E3; llama.cpp as a `switch` | AC-49 | the healthy Deployment keeps answering |
-| 4 | CLI, processes | The Remote Host's own environment has a token under either name: the download works, and only the download step and RISU's scripts for it have the token. The shells the host starts before RISU has control are exempt | 3 | AC-49 | only `HF_TOKEN`; only `HUGGING_FACE_HUB_TOKEN`; both plus the Operator's, which wins; `prepare`, `preflight`, `key`, upload |
-| 5 | CLI, recording proxy | Requests to loopback go there directly. Positive control first: the recorder sees a plain and a diverted curl | the containers of row 1 | AC-48 | proxy variables and `~/.curlrc` (`proxy`, `connect-to`) together |
-| 6 | CLI, files | Every file that holds a key belongs to root with mode 600 and an ordinary user cannot read it | the containers of row 1; one failed deployment (vLLM) | ticket, "Settled" | permissions widened before `restart`; a missing expected file is an error |
-| 7 | CLI, v0.1.0 fixture | `deploy` with the same options and a token, then `restart`: the services have no token, no argument has a key, the API Key is unchanged; `status`, `verify` and `stop` work | E3 | AC-46, AC-49; ticket, criterion 4 | upgrade |
+| 2 | CLI, processes, model repository | Private repository: only RISU's scripts and the download process have the token; installation steps, checks and services do not; no argument, output or file has it | E3 | AC-49 | download held back; look-up of the commit; `switch --revision`; `restart`; token with line ends |
+| 3 | CLI, output | A token with a blank inside, and one that the model repository refuses and repeats in its error: exit 1, a clear message, output and files are free of it | in the containers of row 2 | AC-49 | the same Deployment then succeeds with the right token |
+| 4 | CLI, processes | The Remote Host's own environment has a token under either name: the download works, and only the download step and RISU's scripts for it have the token. The shells the host starts before RISU has control are exempt | 2 (llama.cpp, Basalt) | AC-49 | both names, `HF_TOKEN` first; only `HUGGING_FACE_HUB_TOKEN`; the Operator's token wins; a local model; `prepare`, `preflight`, `key`, upload |
+| 5 | CLI, proxy settings | Requests to loopback go there directly: proxy variables and `~/.curlrc` point to a port where nobody listens, and every command succeeds. Positive control first: only the direct curl gets through | the containers of row 1 | AC-48 | proxy variables and `~/.curlrc` (`proxy`, `connect-to`) together |
+| 6 | CLI, files | Every file that holds a key belongs to root with mode 600 | the containers of row 1 | ticket, "Settled" | after `switch` and `restart`; a missing expected file is an error |
+| 7 | CLI, v0.1.0 fixture | `deploy` with the same options and a token, then `restart`: the services have no token, the API Key is unchanged; `status`, `verify` and `stop` work | E3 | AC-49; ticket, criterion 4 | upgrade |
 
 Decisions, on the same authority:
 
@@ -210,3 +210,19 @@ More known limits:
   build shares stdin with the download (C-05); all packages it needs here are wheels.
 - A token is hidden where it appears as it is; a repository that sends back another spelling of what it received
   is outside this promise (C-01).
+
+### 2026-12-23 — tests cut down
+
+Decided by the master under the user's advance acceptance of 2026-12-22 and the user's rule of 2026-12-23 (hard rule
+6), after a lean review: one test per mechanism, and a rare state only if a teacher can meet it or a key, a token
+or data is at risk. Rows 2 to 7 of the test plan table above are changed accordingly; the product is unchanged.
+The coverage report table is renewed with the final gate.
+
+- Cut: T2 to T5, T7 to T9, T11, T12, T14, T15, T16. Kept until the merge with T-0002: T6, T10, P3, P5.
+- No test any more for: the upload with a read-only token variable (R-01), a key file or folder whose mode was
+  widened (R-07), the key files after a failed deployment, a Remote Host whose shells print commands or export
+  every variable (C-12, N-3), `deploy` with saved settings and a host token (P-06), `switch` on a v0.1.0
+  Deployment (P-11), and which revision the engine loaded (P-04). The product code for them stays.
+- The shorter tests fail when the product is broken: `loopback_curl` without `--noproxy` (row 5), no hiding of the
+  token (row 3), a Gateway file with mode 644 (row 6), the two host names in the other order and the host's token
+  given out for a local model (row 4).

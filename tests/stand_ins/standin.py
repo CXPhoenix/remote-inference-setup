@@ -22,7 +22,7 @@ def behaviour(name):
 
 
 def record(engine, event, **details):
-    """記下事件名稱、時間與 details（真假值、HTTP 方法或請求的第一行），不記 Key 與 token。
+    """記下事件名稱、時間與 details（真假值或 HTTP 方法），不記 Key 與 token。
 
     時間是容器的 monotonic clock，和 probes.clock() 同一個時鐘。
     """

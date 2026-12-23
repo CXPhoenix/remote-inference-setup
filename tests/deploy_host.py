@@ -118,7 +118,6 @@ def build_files(downloads: dict[str, bytes], nvidia_smi: bytes) -> bytes:
         add("/opt/basalt/bin/basalt", (_STAND_INS / "basalt.py").read_bytes(), 0o755)
         add("/opt/basalt/pyproject.toml", (_STAND_INS / "basalt_pyproject.toml").read_bytes())
         add("/opt/risu-test/hub.py", (_STAND_INS / "hub.py").read_bytes())
-        add("/opt/risu-test/recorder.py", (_STAND_INS / "recorder.py").read_bytes())
         add("/opt/risu-test/hub/main", models.NEWER.encode())
         for repo, commits in models.REPOS.items():
             for commit, files in commits.items():
