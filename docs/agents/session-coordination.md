@@ -216,9 +216,9 @@ PROCESS: follow AGENTS.md and docs/agents/workflow.md from stage 5. First comman
 need Docker; if `docker info` fails, report blocked. Then ask the user to type `/implement <T-NNNN>`
 in this session. That is not an approval, so ask directly. Order: test plan table (user approves; this
 is the approval of the plan) -> /tdd loop, run by harness-executor, with the /tdd steps copied into
-its handoff -> full test run with coverage and the coverage report table -> /code-review ->
-.claude/skills/security-review/SKILL.md -> end-to-end against the real surface -> final gate. The
-real surface is the installed `risu` CLI against the local sshd containers. Use harness-reviewer and
+its handoff -> the affected tests and the coverage report table -> /code-review ->
+.claude/skills/security-review/SKILL.md -> end-to-end against the real surface -> final gate, the one
+full test run, whose numbers complete the table. The real surface is the installed `risu` CLI against the local sshd containers. Use harness-reviewer and
 harness-challenger as docs/agents/orchestration.md says. Judge this ticket yourself, and say so when
 you disagree with the master.
 COMMITS: commit at the end of each stage, on your branch only, with the project tw-emoji-commit
@@ -261,7 +261,7 @@ user name in a path with <user> and say so). Stop only programs you started. <ti
 or "none">
 
 DONE WHEN: <acceptance criteria ids> are met; under one release, on one clean committed tree that
-contains current main, `uv run pytest --cov=risu --cov-report=term-missing` passed; the command, its
+contains current main, `uv run pytest -n 4 --cov=risu --cov-report=term-missing` passed; the command, its
 exit status and output, the gated SHA and the coverage report table updated with these numbers are in
 the ticket's Comments; the last Comments line reads "READY TO MERGE at <gated SHA>"; you have
 reported and ended your turn. The master merges. If the master tells you the evidence must be rerun,
@@ -482,9 +482,13 @@ is old, and note it in the state file.
   another session's branch has a different `tests/ssh_host/`, the tag is still shared and that
   session may run tests. `flock` does not exist in this machine's Git Bash.
 - **Final gate.** One command under one release, on the gated SHA, on a clean committed worktree
-  whose branch contains current `main`: `uv run pytest --cov=risu --cov-report=term-missing`. It is
-  the full default test run and gives the numbers that update the coverage report table made before
-  stage 6. The sub session asks for release and names its full HEAD SHA. The master checks: the tree
+  whose branch contains current `main`: `uv run pytest -n 4 --cov=risu --cov-report=term-missing`. It is
+  the one full test run of a ticket and gives the numbers that complete the coverage report table made
+  before stage 6; until then only the affected tests run. If a review committee is used, the master
+  releases the gate after the committee has agreed. A failure is explained, never rerun until it passes.
+  After the merge the suite runs again only if `src/`, `tests/`, `pyproject.toml` or `uv.lock` on `main`
+  differ from the gated SHA. Without `-n` the suite runs once after the last ticket of a batch and once
+  before a release. The sub session asks for release and names its full HEAD SHA. The master checks: the tree
   is clean at that SHA; the branch contains `main`; stages 6 to 8 are reported, cover the product
   code at that SHA, and every stage 6 or 7 finding has the user's disposition in the ticket's
   Comments; the shared-image rule is met. It answers "released for <full SHA>" or "not released:

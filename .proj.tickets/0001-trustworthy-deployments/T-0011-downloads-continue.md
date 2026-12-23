@@ -37,6 +37,8 @@ These fill gaps of the spec.
   interrupted.
 - The whole of AC-28 after a real disconnect belongs to T-0021, and after a killed installation to T-0025.
 - The hub stand-in gains range requests and a slow download.
+- For every Inference Engine a refused look-up or download ends with exit status 1; a file already on the Remote Host
+  from another commit is not used instead.
 
 ### Approved differences from the spec
 
@@ -69,3 +71,8 @@ Merges before the Basalt tickets T-0013, T-0015 and T-0017.
 
 Decided by the master under the user's advance acceptance of 2026-12-22, from the reviews of T-0001: the
 last item under "Settled in this ticket". No criterion and no dependency changed.
+
+### 2026-12-23 — additions after T-0003
+
+Decided by the master under the user's advance acceptance of 2026-12-22, from the reviews of T-0003: the last
+item under "Settled in this ticket". No criterion and no dependency changed.

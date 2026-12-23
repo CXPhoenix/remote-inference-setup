@@ -40,6 +40,8 @@ These fill gaps of the spec.
   also on Bash 5.0 (Ubuntu 20.04).
 - The file that holds the time limits is one of the script files of a run; `stop` and `status` do not have
   to write it.
+- Whatever replaces the upload, the two Hugging Face token variables of the Remote Host leave the environment before
+  any other command runs, and only a model download gets one back (T-0003).
 
 ## 給使用者（zh-TW）
 
@@ -61,3 +63,8 @@ Merges after T-0002 and T-0003.
 
 Decided by the master under the user's advance acceptance of 2026-12-22, from the reviews of T-0001: the
 last 2 items under "Settled in this ticket". No criterion and no dependency changed.
+
+### 2026-12-23 — additions after T-0003
+
+Decided by the master under the user's advance acceptance of 2026-12-22, from the reviews of T-0003: the last
+item under "Settled in this ticket". No criterion and no dependency changed.

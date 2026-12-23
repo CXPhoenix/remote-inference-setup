@@ -2,7 +2,7 @@
 id: T-0003
 title: "Keys and the Hugging Face token reach only their recipients"
 epic: 0001-trustworthy-deployments
-status: review
+status: done
 blocked_by: [T-0001]
 ---
 
@@ -307,3 +307,11 @@ covered have not changed; row 1 now includes the refused `--name`. The criteria 
 ticket delivers, verified with stand-ins for the engines and not on a real host.
 
 READY TO MERGE at 12ace1455fb5796f27c2691a09b52b9a5d48d19c
+
+### 2026-12-23 — merged
+
+Merged into the local `main` at 5d8e91a with `--no-ff`; not pushed. The user authorised local merges for T-0001 to
+T-0009 on the condition of a review against the global context and a committee of several models. The committee
+(Claude, Codex, Gemini) looked at e837c61: two agreed, one agreed after changes and then agreed to the correction in
+a0012da. On `main`, whose code and tests equal 12ace14, `uv run pytest -n 8` twice: 217 passed in 357.01 s and in
+309.82 s.

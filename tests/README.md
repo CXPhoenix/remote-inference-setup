@@ -6,14 +6,15 @@
 
 ```bash
 uv sync
-uv run pytest -n 4                                          # 全部（平常的跑法）
-uv run pytest -n 4 --cov=risu --cov-report=term-missing     # 全部，含 coverage
-uv run pytest tests/test_basalt.py                          # 一個檔案
+uv run pytest tests/test_basalt.py                          # 一個檔案（開發時只跑受影響的測試）
 uv run pytest tests/test_basalt.py -k nobody                # 一個測試
-uv run pytest --cov=risu --cov-report=term-missing          # 最後的 gate：全部、循序
+uv run pytest -n 4 --cov=risu --cov-report=term-missing     # final gate：全部，含 coverage
+uv run pytest --cov=risu --cov-report=term-missing          # 循序：每批 ticket 結束後與發佈前各一次
 ```
 
-`-n` 最多 4。session 共用的主機 fixture 每個 worker 各開一份，4 個 worker 時最多 12 個容器。收尾的 gate 仍循序執行。
+`-n` 最多 4。session 共用的主機 fixture 每個 worker 各開一份，4 個 worker 時最多 12 個容器。實測過 8 個：兩次都通過，但只快約 1 分鐘，電腦也更忙，檢查秒數的測試較容易誤判。
+
+平行執行時失敗要查出原因，不可重跑到通過為止。每個測試都要能單獨執行，不依賴其他測試的順序。
 
 第一次執行需要網路：建置測試用的 image，以及從 GitHub 與 PyPI 下載 `tests/downloads.txt` 列出的檔案。
 

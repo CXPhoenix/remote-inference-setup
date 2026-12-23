@@ -231,8 +231,10 @@ These checks verify template plumbing, not product behavior.
 Product: `uv sync`, then `uv run pytest` (needs Docker running; the tests start throw-away sshd
 containers and fail, not skip, without it). Coverage: `uv run pytest --cov=risu
 --cov-report=term-missing`. The CLI is `uv run risu`.
-Everyday runs use `uv run pytest -n 4`; the final gate runs without `-n`. How to use the stand-ins, the
-container fixture and the v0.1.0 fixtures: [tests/README.md](tests/README.md).
+During a ticket run only the affected tests. The one full run is the final gate:
+`uv run pytest -n 4 --cov=risu --cov-report=term-missing`. Without `-n` the suite runs once after the last ticket of a
+batch and once before a release. How to use the stand-ins, the container fixture and the v0.1.0 fixtures:
+[tests/README.md](tests/README.md).
 
 ## Reference
 
