@@ -1,4 +1,4 @@
-# RISU - Remote Inference Setup
+# RISU - Remote Inference Serving Utility
 
 ![RISU：松鼠用筆電操作，尾巴化為發光的網路線，接上遠端的伺服器機櫃。](docs/assets/banner.jpg)
 

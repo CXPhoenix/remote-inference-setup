@@ -24,7 +24,7 @@ plans, research and change history there. Keep adopted project rules in `docs/`.
 
 ## Project Charter
 
-**RISU - Remote Inference Setup** — 透過網路（預設 SSH）在遠端機器上開啟與設定 inference service 的 Python 工具，提供 CLI、TUI 與 GUI。
+**RISU - Remote Inference Serving Utility** — 透過網路（預設 SSH）在遠端機器上開啟與設定 inference service 的 Python 工具，提供 CLI、TUI 與 GUI。
 
 Confirmed by the user on 2026-12-22 through `/grill-with-docs` and amended the same day. Domain
 terms are defined in [GLOSSARY.md](GLOSSARY.md); use them as written.
