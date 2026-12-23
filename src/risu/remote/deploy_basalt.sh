@@ -10,11 +10,11 @@
 #   RISU_*_SECONDS（時間限制，見下方）；診斷用的 limits 動作只印出這些秒數
 # Gateway 是 Caddy：它完整比對 Bearer Key、限制方法與路徑，再轉給只綁 loopback 的 Basalt。
 # v0.1.0 只支援 x86_64。
-set +x
+set +ax
 set -Eeuo pipefail
 umask 077
-# API Key 不 export：不經環境變數傳給腳本啟動的程式。
-export -n API_KEY
+# API Key、token、引擎的回應與未遮蔽的訊息只留在這支腳本裡，不經環境變數交給它啟動的程式。
+export -n API_KEY HF_TOKEN HUGGING_FACE_HUB_TOKEN HUB_TOKEN reply text
 
 ACTION="${1:-deploy}"
 APP=/workspace/basalt-llm
@@ -52,15 +52,17 @@ CADDY_VERSION=2.11.9
 CADDY_SHA256_AMD64=5b8cb7faf8726a2028ad96a66e54e6e81e8f361bc6175e5d22bbd997cc5177fb
 
 API_KEY=''
-# 把 API Key 與 RISU 產生的 Key 格式換成 [REDACTED]；控制字元由 CLI 清理。
+HUB_TOKEN=''
+# 把 API Key、token 與 RISU 產生的 Key 格式換成 [REDACTED]；控制字元由 CLI 清理。
 hide_keys() {
   local line
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ -z "$API_KEY" ]] || line="${line//"$API_KEY"/[REDACTED]}"
+    [[ -z "$HUB_TOKEN" ]] || line="${line//"$HUB_TOKEN"/[REDACTED]}"
     printf '%s\n' "$line"
-  done | LC_ALL=C sed -E 's/sk-[A-Za-z0-9_-]{40,}/[REDACTED]/g'
+  done | LC_ALL=C sed -u -E 's/sk-[A-Za-z0-9_-]{40,}/[REDACTED]/g'
 }
-# 一則含有外部值的訊息：併成一行，遮蔽 Key。要縮短的話，在這之後。
+# 一則含有外部值的訊息：併成一行，遮蔽 Key 與 token。要縮短的話，在這之後。
 shown() { local text="$*"; printf '%s\n' "${text//[$'\t\r\n']/ }" | hide_keys; }
 say() { shown "$*" >&2; }
 fail() { say "[ERROR] $*"; exit 1; }
@@ -188,8 +190,11 @@ stop_server() {
   stop_one "$PIDFILE" basalt "$ENGINE_GRACE"
 }
 
+# 對 loopback 的請求一律直連：不讀 ~/.curlrc，也不用環境變數裡的 proxy。這個函式只給 loopback 用，下載不用它。
+loopback_curl() { curl -q --noproxy '*' "$@"; }
+
 # 直接問 loopback 上的 Basalt，不經 Gateway（Gateway 不轉送 /health）。/health 不需要 Key。
-health() { curl -q -fsS --max-time 5 "http://127.0.0.1:$1/health" 2>/dev/null; }
+health() { loopback_curl -fsS --max-time 5 "http://127.0.0.1:$1/health" 2>/dev/null; }
 
 # show_log <記錄檔> <啟動前的大小> <行數>：只摘錄這次啟動寫下的最後幾行。
 show_log() { tail -c "+$(($2 + 1))" "$1" | tail -n "$3" | hide_keys >&2 || true; }
@@ -212,13 +217,15 @@ fi
 verify() {
   local port="$1" name="$2" body reply
   body="{\"model\":\"$name\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the word ready.\"}],\"max_tokens\":32,\"reasoning_effort\":\"none\"}"
-  reply="$(curl -q -fsS --max-time "$REPLY_LIMIT" "http://127.0.0.1:$port/v1/chat/completions" \
-    -H 'Content-Type: application/json' -H "Authorization: Bearer $API_KEY" -d "$body")" \
+  # Key 由管線交給 curl：不進參數，也不用 here-string（舊版 Bash 會為它寫暫存檔）。
+  reply="$(printf 'header = "Authorization: Bearer %s"\n' "$API_KEY" \
+    | loopback_curl -fsS -K - --max-time "$REPLY_LIMIT" "http://127.0.0.1:$port/v1/chat/completions" \
+      -H 'Content-Type: application/json' -d "$body")" \
     || fail '驗證失敗：/v1/chat/completions 沒有成功回應。請看 '"$LOG"
   if [[ "$reply" != *'"choices"'* ]]; then
     reply="$(shown "$reply")"; fail "驗證失敗：回應不含 choices：${reply:0:300}"
   fi
-  code="$(curl -q -sS --max-time 30 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/v1/models" || true)"
+  code="$(loopback_curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/v1/models" || true)"
   [[ "$code" == 401 ]] || fail "驗證失敗：未帶 API Key 的請求應得到 401，實際是 $code。"
   say '本機驗證完成：經 Gateway 帶 API Key 的請求成功，未帶 Key 的請求得到 401。'
 }
@@ -337,6 +344,19 @@ if [[ ! -x "$CADDY" ]]; then
   rm -f "$APP/cache/caddy" "$APP/cache/$archive"
 fi
 
+# token 的整理：移除所有 CR 與 LF，再去頭尾空白。
+trimmed() {
+  local v="${1//$'\r'/}"
+  v="${v//$'\n'/}"
+  v="${v#"${v%%[![:space:]]*}"}"
+  printf '%s' "${v%"${v##*[![:space:]]}"}"
+}
+# 在 uv 的工具環境裡執行：token 從 stdin 讀，放進自己的環境，再換成 hf。uv 本身拿不到 token。
+HUB_LAUNCHER='import os, sys
+os.environ["HF_TOKEN"] = sys.stdin.read()
+hf = os.path.join(os.path.dirname(sys.executable), "hf")
+os.execv(sys.executable, [sys.executable, hf, *sys.argv[1:]])'
+
 # 模型與設定。
 NAME="${MODEL_NAME:-$S_NAME}"; CTX="${CTX_SIZE:-${S_CTX:-8192}}"; PORT="${PUBLIC_PORT:-${S_PORT:-18081}}"
 PRIVATE="${PRIVATE_PORT:-${S_PRIVATE:-18080}}"
@@ -353,8 +373,17 @@ if [[ "$ACTION" != restart ]]; then
         || fail 'MODEL_FILE 必須是倉庫內的 .basalt 檔名。'
       target="$APP/models/${MODEL_REPO//\//--}"
       say "下載／檢查：$MODEL_REPO / $MODEL_FILE"
-      "$UV" tool run --from huggingface-hub hf download "$MODEL_REPO" "$MODEL_FILE" \
-        --revision "${HF_REVISION:-main}" --local-dir "$target" >&2 || fail '模型下載失敗。'
+      HUB_TOKEN="$(trimmed "${HF_TOKEN:-}")"
+      [[ -n "$HUB_TOKEN" ]] || HUB_TOKEN="$(trimmed "${HUGGING_FACE_HUB_TOKEN:-}")"
+      [[ ! "$HUB_TOKEN" =~ [[:space:][:cntrl:]] ]] || fail 'Hugging Face token 含有空白或控制字元，請重新設定。'
+      if [[ -z "$HUB_TOKEN" ]]; then
+        "$UV" tool run --from huggingface-hub hf download "$MODEL_REPO" "$MODEL_FILE" \
+          --revision "${HF_REVISION:-main}" --local-dir "$target" >&2 || fail '模型下載失敗。'
+      else
+        printf '%s' "$HUB_TOKEN" | "$UV" tool run --from huggingface-hub python -I -c "$HUB_LAUNCHER" \
+          download "$MODEL_REPO" "$MODEL_FILE" --revision "${HF_REVISION:-main}" --local-dir "$target" \
+          2>&1 | hide_keys >&2 || fail '模型下載失敗。'
+      fi
       MODEL="$target/$MODEL_FILE"
       ;;
     '') [[ -n "$MODEL" ]] || fail '首次部署需要指定模型（--model-path，或 --repo 加 --file）。' ;;
@@ -490,7 +519,7 @@ echo $! > "$CADDY_PIDFILE"
 for i in $(seq 1 40); do
   # 每次檢查前先等 0.5 秒。
   sleep 0.5
-  code="$(curl -q -sS --max-time 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/v1/models" 2>/dev/null || true)"
+  code="$(loopback_curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/v1/models" 2>/dev/null || true)"
   [[ "$code" == 401 ]] && break
   running_pid "$CADDY_PIDFILE" caddy || { show_log "$CADDY_LOG" "$caddy_log_size" 20; fail "caddy 啟動後隨即結束。請看 $CADDY_LOG"; }
 done

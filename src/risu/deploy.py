@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from risu.preflight import ENV_PRELUDE, ProtocolError, remote_script
-from risu.transport import CommandResult, OutputCallback, Transport
+from risu.transport import DROP_HUB_TOKENS, CommandResult, OutputCallback, Transport
 
 ENGINES = ("llama.cpp", "vllm", "basalt")
 ACTIONS = ("deploy", "switch", "status", "verify", "restart", "stop")
@@ -76,6 +76,8 @@ def model_settings(
     for value, option in ((model_path, "--model-path"), (file, "--file")):
         if value and extension and not value.endswith(extension):
             raise ValueError(f"{engine} 的 {option} 必須是 {extension} 檔")
+    if name and re.fullmatch(r"sk-[A-Za-z0-9_-]{32,}", name.strip()):
+        raise ValueError("--name 是模型名稱，給的值看起來像 API Key")
     # v0.1.0 只支援 x86_64；參考腳本以這個變數核對 Remote Host 的架構。
     settings: dict[str, str] = {"EXPECTED_CPU_ARCH": "amd64"}
     if engine != "basalt":
@@ -90,8 +92,10 @@ def model_settings(
             settings["MODEL_FILE"] = file
         if revision:
             settings["HF_REVISION"] = revision
-        if hf_token:
-            settings["HF_TOKEN"] = hf_token
+        # 貼上的 token 常帶空白或換行；移除 CR、LF 與頭尾空白之後是空的就當作沒有給。
+        token = (hf_token or "").replace("\r", "").replace("\n", "").strip()
+        if token:
+            settings["HF_TOKEN"] = token
     if model_path or repo:
         # 腳本在缺少名稱時會改向終端機詢問，而經 SSH 執行時沒有終端機。
         settings["MODEL_NAME"] = name or "class-llm"
@@ -144,6 +148,9 @@ def run_action(
     lines = [ENV_PRELUDE, "set -euo pipefail"]
     for key, value in (settings or {}).items():
         lines.append(f"export {key}={shlex.quote(value)}")
+    if (settings or {}).get("MODEL_SOURCE") == "huggingface":
+        # 只有要從 Hugging Face 下載模型時，Remote Host 自己的 token 才交給部署腳本。
+        lines.append("export HF_TOKEN HUGGING_FACE_HUB_TOKEN")
     if engine:
         lines.append(f"script={shlex.quote(stacks[0].remote_script)}")
     else:
@@ -190,7 +197,7 @@ def read_key(transport: Transport, engine: str | None = None) -> CommandResult:
             + f"if [[ $stack == basalt ]]; then key={shlex.quote(_BASALT.key_file)}; "
             + f"else key={shlex.quote(_CLASSIC.key_file)}; fi"
         )
-    result = transport.run_script(f"{choose}\n{_READ_KEY}")
+    result = transport.run_script(f"{DROP_HUB_TOKENS}\n{choose}\n{_READ_KEY}")
     if result.exit_status not in (0, 3, 4):
         return result
     _, header, answer = result.stdout.partition(f"{_KEY_HEADER}\n")

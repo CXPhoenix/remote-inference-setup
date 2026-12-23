@@ -9,6 +9,9 @@ from typing import Protocol
 
 import asyncssh
 
+# 不下載模型的指令一開始就丟掉 Remote Host 環境裡的 Hugging Face token。
+DROP_HUB_TOKENS = "unset HF_TOKEN HUGGING_FACE_HUB_TOKEN"
+
 
 @dataclass(frozen=True)
 class CommandResult:
@@ -143,7 +146,7 @@ class SshTransport:
                 quoted = shlex.quote(path)
                 # 目錄必須是 root 自己的真實目錄；先移除暫存檔名，避免順著預先放好的 symlink 寫出去。
                 upload = (
-                    f"umask 077 && d=\"$(dirname {quoted})\" && mkdir -p \"$d\" && "
+                    f"{DROP_HUB_TOKENS}; umask 077 && d=\"$(dirname {quoted})\" && mkdir -p \"$d\" && "
                     f"[ ! -L \"$d\" ] && [ -O \"$d\" ] && chmod 700 \"$d\" && "
                     f"rm -f {quoted}.tmp && cat > {quoted}.tmp && "
                     f"chmod 700 {quoted}.tmp && mv -f {quoted}.tmp {quoted}"

@@ -33,6 +33,8 @@ def test_preflight_leaves_no_file_on_the_remote_host(host_a, client_key):
         ).stdout.decode()
         return {line for line in diff.splitlines() if line[2:].startswith(watched)}
 
+    # 第一次 SSH 登入時系統自己會寫檔，先用不寫檔的 key 登入一次。
+    risu("key", *ssh_options(host_a, client_key))
     before = changed()
     risu("preflight", *ssh_options(host_a, client_key))
 
@@ -115,6 +117,18 @@ def test_switch_without_a_model_is_rejected_before_connecting():
 
     assert code == 2
     assert "switch 需要" in err
+
+
+def test_an_api_key_given_as_the_model_name_is_rejected_before_connecting():
+    key = "sk-risu-" + "0123456789abcdef" * 4
+
+    code, out, err = risu(
+        "switch", "root@127.0.0.1", "--port", "1", "--model-path", "/models/m.gguf", "--name", f" {key} "
+    )
+
+    assert code == 2
+    assert "--name" in err and "連線失敗" not in err, err
+    assert key not in out + err
 
 
 def test_vllm_does_not_accept_a_file_name():
