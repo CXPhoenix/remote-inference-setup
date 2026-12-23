@@ -13,8 +13,8 @@
 set +ax
 set -Eeuo pipefail
 umask 077
-# API Key、token 與引擎的回應只留在這支腳本裡，不經環境變數交給它啟動的程式。
-export -n API_KEY HF_TOKEN HUGGING_FACE_HUB_TOKEN HUB_TOKEN reply
+# API Key、token、引擎的回應與未遮蔽的訊息只留在這支腳本裡，不經環境變數交給它啟動的程式。
+export -n API_KEY HF_TOKEN HUGGING_FACE_HUB_TOKEN HUB_TOKEN reply text
 
 ACTION="${1:-deploy}"
 APP=/workspace/basalt-llm

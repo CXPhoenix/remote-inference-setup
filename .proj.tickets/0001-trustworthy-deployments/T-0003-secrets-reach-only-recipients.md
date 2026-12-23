@@ -242,12 +242,19 @@ Merge commit 3649ea6. Decided by the master under the user's advance acceptance 
 A fresh reviewer read ab2a53a..3649ea6: 12 findings (G), none high. The master's rule: fix what a teacher can really
 meet or what lets a key, a token or data out; name the rest in one line.
 
-- Fixed: G-03, messages of the Basalt download appear at once although they are searched for secrets (measured);
-  G-05, the Basalt script switches off "export every variable" (measured). Neither has a test of its own.
+- Fixed: G-06, the variables in which the Basalt script keeps a message before it is searched for secrets do not go
+  into the environment. G-03, messages of the Basalt download appear at once although they are searched for secrets (measured);
+  G-05, the Basalt script switches off "export every variable" (measured). None has a test of its own.
 - Text: G-01, G-02, G-08 to G-12.
-- Not covered: G-04, a v0.1.0 Deployment of a local model; that code did not change. Limits: G-06, a host that
-  exports a variable called `text` shows a message to one short process of root before the key in it is hidden;
-  G-07, a key that is a part of the token.
+- Not covered: G-04, a v0.1.0 Deployment of a local model; that code did not change. Limit: G-07, a key that is
+  a part of the token.
+
+Stage 8, end to end, on commit 5fb28c4: the wheel built from it, installed in an environment of its own, against
+local sshd containers. For each engine `preflight`, `deploy` with a refused and with an accepted token, `key`,
+`status`, `verify`, `restart` and `stop` ended as expected with proxy settings that lead nowhere. While the services
+ran, no argument had a key or the token and no environment had the token; the files with a key were root's with mode
+600, no file had the token, and only `risu key` showed a key. The engines are stand-ins; no real host was used.
+After it only the one name for G-06 was added to the product.
 
 Coverage report table. Commit 3649ea6, clean tree: `uv run pytest -n 4 --durations=15 --cov=risu
 --cov-report=term-missing`, exit 0, 216 passed in 402.29 s, no warnings. `src/risu`: 95 % (459 statements, 25
