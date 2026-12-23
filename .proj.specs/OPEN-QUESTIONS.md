@@ -90,11 +90,13 @@ behind that call, and the condition that should bring it back. Terms follow
 - **Why not done yet:** Publishing on PyPI is outside the epic on trustworthy deployment results, and the
   rename would touch files that its tickets are changing.
 - **Evidence:** `risu` on PyPI belongs to an unrelated tool for checking Linux systems, last released in
-  2024. `risu-llm` and `remote-inference-setup` were free on 2026-12-23; a name is only certain once
-  published.
-- **Done:** the GitHub repository was renamed to `CXPhoenix/risu-llm` on 2026-12-23, on the user's order.
+  2024. PyPI removes projects without any function, so a real package was published.
+- **Done on 2026-12-23, on the user's order:** the GitHub repository was renamed to `CXPhoenix/risu-llm`, and
+  the user published `risu-llm` 0.1.0 on PyPI to secure the name. It is the public v0.1.0 code under the new
+  package name with both commands; it was built outside this repository, whose package is still called
+  `remote-inference-setup`.
 - **Still open:** whether the unrelated tool also installs a command called `risu`.
-- **Revisit when:** the first release on PyPI is prepared. The rename has to land before it.
+- **Revisit when:** the next release on PyPI is prepared. The rename in this repository has to land before it.
 
 ## Local execution without SSH
 
