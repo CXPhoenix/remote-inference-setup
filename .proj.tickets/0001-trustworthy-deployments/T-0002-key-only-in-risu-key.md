@@ -2,7 +2,7 @@
 id: T-0002
 title: "Only `risu key` shows an API Key"
 epic: 0001-trustworthy-deployments
-status: review
+status: done
 blocked_by: [T-0001]
 ---
 
@@ -290,3 +290,10 @@ criteria are checked for llama.cpp, vLLM and Basalt within the parts this ticket
 listed under "Known gaps".
 
 READY TO MERGE at deb1fdff720c461f9bb58425f46b8c62bbda337f
+
+### 2026-12-23 — merged
+
+Merged into the local `main` at e89d17d with `--no-ff`; not pushed. The user authorised local merges for T-0001 to
+T-0009 on the condition of a review against the global context and a committee of several models. The committee
+(Claude, Codex, Gemini) looked at 020c0b1: two agreed, one agreed after changes; that member then read the correction in
+deb1fdf and agreed. On `main` after the merge, `uv run pytest -n 4`: exit status 0, 210 passed in 3 min 49 s.

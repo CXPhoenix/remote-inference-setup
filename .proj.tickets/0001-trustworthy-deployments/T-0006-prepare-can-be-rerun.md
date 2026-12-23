@@ -35,6 +35,7 @@ These fill gaps of the spec.
 
 - How a script notices that its SSH session has ended, and ends its child processes. The deployment scripts
   use the same means in T-0021 to T-0023.
+- A test shows that the output of `prepare` contains no API Key and no internal key.
 
 ### Approved differences from the spec
 
@@ -65,3 +66,8 @@ session, after two rounds of review by an independent challenger and Codex. The 
 round were applied without a third review.
 
 Merges before T-0007, which also changes how processes are recognised and ended.
+
+### 2026-12-23 — additions after T-0002
+
+Decided by the master under the user's advance acceptance of 2026-12-22, from the reviews of T-0002: the last
+item under "Settled in this ticket". No criterion and no dependency changed.

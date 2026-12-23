@@ -35,6 +35,8 @@ These fill gaps of the spec.
 
 - An unusable internal key between Gateway and Inference Engine is replaced too, without a warning, because
   no Key Holder has it.
+- A key file that cannot be read is not an unusable one: the operation ends and no key is replaced.
+- The engine's own copy of the key is written again whenever the key is replaced.
 
 ## 給使用者（zh-TW）
 
@@ -51,3 +53,8 @@ session, after two rounds of review by an independent challenger and Codex. The 
 round were applied without a third review.
 
 T-0020, T-0021, T-0023 and T-0025 touch the same code paths and merge one after another.
+
+### 2026-12-23 — additions after T-0002
+
+Decided by the master under the user's advance acceptance of 2026-12-22, from the reviews of T-0002: the last
+2 items under "Settled in this ticket". No criterion and no dependency changed.
