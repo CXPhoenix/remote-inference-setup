@@ -82,6 +82,20 @@ behind that call, and the condition that should bring it back. Terms follow
 - **Revisit when:** the epic on trusted hosts and downloads starts, or an Operator who does not know SSH has
   to use RISU.
 
+## Package name on PyPI
+
+- **Decided by the user on 2026-12-23:** the package becomes `risu-llm`. The command stays `risu`; the package
+  also installs `risu-llm` as a second name for the same command, so that `uvx risu-llm …` works without
+  `--from`. Documentation and messages name only `risu`.
+- **Why not done yet:** Publishing on PyPI is outside the epic on trustworthy deployment results, and the
+  rename would touch files that its tickets are changing.
+- **Evidence:** `risu` on PyPI belongs to an unrelated tool for checking Linux systems, last released in
+  2024. `risu-llm` and `remote-inference-setup` were free on 2026-12-23; a name is only certain once
+  published.
+- **Still open:** whether the unrelated tool also installs a command called `risu`, and whether the GitHub
+  repository gets another name.
+- **Revisit when:** the first release on PyPI is prepared. The rename has to land before it.
+
 ## Local execution without SSH
 
 - **Question:** Should RISU deploy onto the computer it runs on, through a second Transport?
