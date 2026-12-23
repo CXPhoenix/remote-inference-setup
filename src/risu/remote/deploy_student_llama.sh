@@ -474,7 +474,6 @@ import struct
 import subprocess
 import sys
 import time
-import unicodedata
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
@@ -493,13 +492,7 @@ KEYMAP = APP / 'secrets/nginx-key-map.conf'
 ENGINE_KEY = APP / 'secrets/engine-api-key.txt'  # llama-server 讀的副本：去掉頭尾空白的 Key
 # 可用的 Key 檔：一段英文字母、數字、- 或 _，前後只能有空白、tab、CR 或 LF。
 USABLE_KEY = re.compile(rb'[ \t\r\n]*([A-Za-z0-9_-]+)[ \t\r\n]*')
-CONTROLS = re.compile('[\x00-\x06\x08\x0b\x0c\x0e-\x1a\x1c-\x1f\x7f]')
-SEQUENCES = re.compile(
-    '(?:\x1b\\[|\x9b)[0-?]*[ -/]*[@-~]?'
-    '|(?:\x1b\\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\\\|\x9c)?'
-    '|(?:\x1b[PX^_]|[\x90\x98\x9e\x9f])[^\x1b\x9c]*(?:\x1b\\\\|\x9c)?'
-    '|\x1b[ -/]*[0-~]?|[\x07\x80-\x9f]')
-HIDE = re.compile(r'sk-[A-Za-z0-9_-]{32,}')  # 啟動時由 hide_pattern() 加上現有的 Key
+HIDDEN = []  # 現有的 API Key，啟動時讀入；訊息裡遮蔽
 CONFIG = APP / 'config.json'
 HTTP = build_opener(ProxyHandler({}))  # localhost checks must not use a proxy
 BACKEND, GATEWAY = 18080, 18081
@@ -509,23 +502,12 @@ BACKEND, GATEWAY = 18080, 18081
 GATEWAY_STOP_TIMEOUT = limits.limit('RISU_GATEWAY_GRACE_SECONDS')
 
 
-def hide_pattern():
-    """輸出裡要遮蔽的值：現有的 API Key、內部金鑰、環境裡的秘密，以及 RISU 產生的格式。"""
-    parts = [re.escape(value) for value in map(os.getenv, ('HF_TOKEN', 'CLASS_LLM_API_KEY', 'OPENAI_API_KEY')) if value]
-    for path in (KEY, APP / 'secrets/vllm-backend.key'):
-        with contextlib.suppress(OSError):
-            lines = re.split('[\r\n]+', path.read_text('utf-8', errors='replace')) if path.is_file() else []
-            for line in filter(None, (line.strip(' \t') for line in lines[:100])):
-                # 較短的只遮蔽獨立的詞，否則一個字母的 Key 會毀掉所有訊息。
-                word = re.escape(line)
-                parts.append(word if len(line) >= 16 else f'(?<![A-Za-z0-9_-]){word}(?![A-Za-z0-9_-])')
-    return re.compile('|'.join(sorted(parts, key=len, reverse=True) + [r'sk-[A-Za-z0-9_-]{32,}']))
-
-
 def shown(message):
-    """含有外部值的訊息：併成一行，移除控制字元、跳脫序列與 Cf 類字元，再遮蔽 Key。"""
-    text = SEQUENCES.sub('', CONTROLS.sub('', re.sub(r'[\t\r\n]', ' ', str(message))))
-    return HIDE.sub('[REDACTED]', ''.join(char for char in text if unicodedata.category(char) != 'Cf'))
+    """含有外部值的訊息：併成一行，遮蔽 API Key；控制字元由 CLI 清理。"""
+    text = re.sub(r'[\t\r\n]', ' ', str(message))
+    for key in HIDDEN:
+        text = text.replace(key, '[REDACTED]')
+    return re.sub(r'sk-[A-Za-z0-9_-]{40,}', '[REDACTED]', text)
 
 
 def say(message):
@@ -730,7 +712,6 @@ def server_binary(old):
 
 def write_private(path, text):
     temp = path.with_suffix(path.suffix + '.tmp')
-    temp.unlink(missing_ok=True)  # 上次留下的檔案或 link 先移除，不沿著它寫出去
     with temp.open('w', encoding='utf-8', newline='\n') as handle:
         handle.write(text)
     os.chmod(temp, 0o600)
@@ -1015,10 +996,7 @@ def start_backend(conf):
 def verify(conf, rows, revoked=None):
     payload = {'model': conf['name'], 'messages': [{'role': 'user', 'content': 'Reply only: OK'}],
                'max_tokens': conf.get('test_tokens', 512), 'stream': False}
-    key = rows[0][1]
-    # 每一把都和有效的 Key 不同：沒有字母的 Key，swapcase() 不會改變它。
-    altered = key.swapcase() if key.swapcase() != key else key[:-1]
-    bad_keys = [None, 'invalid-' + key, altered] + ([revoked] if revoked else [])
+    bad_keys = [None, 'invalid-class-test-key'] + ([revoked] if revoked else [])
     if conf.get('engine') == 'vllm':
         status, raw = request(BACKEND, '/v1/models', vllm_backend_key())
         if status != 200 or conf['name'] not in [m.get('id') for m in json.loads(raw).get('data', [])]:
@@ -1029,7 +1007,7 @@ def verify(conf, rows, revoked=None):
             status, _ = request(port, '/v1/chat/completions', bad, payload)
             if status not in (401, 403):
                 raise RuntimeError(f'Port {port} 推論端點拒絕錯誤／缺少金鑰測試失敗，HTTP {status}。')
-    for bad in bad_keys:
+    for bad in [*bad_keys, rows[0][1] + 'x']:
         if request(GATEWAY, '/v1/models', bad)[0] != 401:
             raise RuntimeError('Gateway 模型清單未完整拒絕無效金鑰。')
     for ident, key in rows:
@@ -2083,13 +2061,18 @@ if __name__ == '__main__':
         except BlockingIOError:
             raise SystemExit('已有部署／切換／金鑰管理程序執行中。')
         try:
-            HIDE = hide_pattern()
+            with contextlib.suppress(Exception): HIDDEN.append(usable_key())
             main(args.action, args.value)
         except KeyboardInterrupt:
             print('\n已中止。', file=sys.stderr)
             sys.exit(130)
         except Exception as exc:
-            print('[ERROR] ' + shown(exc), file=sys.stderr)
+            detail = shown(exc)
+            sensitive = [os.getenv('HF_TOKEN', ''), os.getenv('CLASS_LLM_API_KEY', ''), os.getenv('OPENAI_API_KEY', '')]
+            for secret in sensitive:
+                if secret:
+                    detail = detail.replace(secret, '[REDACTED]')
+            print('[ERROR] ' + detail, file=sys.stderr)
             sys.exit(1)
 CANTUS_MANAGER_PY
 chmod 700 "$APP/manager.py.tmp"

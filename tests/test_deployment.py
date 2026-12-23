@@ -41,6 +41,7 @@ def test_first_deployment_serves_the_newer_revision_until_stopped(
     printed += out + err
 
     code, out, err = risu("preflight", *host, "--engine", engine)
+    assert code == 0, out + err
     printed += out + err
 
     code, out, err = risu("key", *host)

@@ -87,8 +87,9 @@ def _parser() -> argparse.ArgumentParser:
     for name, text in (("deploy", "部署模型並啟動服務"), ("switch", "更換已部署的模型")):
         sub = commands.add_parser(name, help=text)
         _add_host_options(sub)
-        # 沒有給時維持 None：訊息裡的指令只在 Operator 給了 --engine 時才帶上它。
-        sub.add_argument("--engine", choices=deploy.ENGINES, help="推論引擎（預設 llama.cpp）")
+        sub.add_argument(
+            "--engine", choices=deploy.ENGINES, default="llama.cpp", help="推論引擎（預設 llama.cpp）"
+        )
         sub.add_argument(
             "--model-path",
             help="遠端主機上已下載的模型絕對路徑：llama.cpp 為 .gguf 檔，basalt 為 .basalt 檔，vllm 為模型目錄",
@@ -141,7 +142,7 @@ def _host_words(args: argparse.Namespace) -> str:
 
 
 def _command(args: argparse.Namespace, name: str) -> str:
-    """可以直接貼上的 risu 指令：同一組連線參數，有給 --engine 才帶上。"""
+    """可以直接貼上的 risu 指令：同一組連線參數，args.engine 有值才帶上 --engine。"""
     engine = f" --engine {args.engine}" if args.engine else ""
     return f"risu {name} {_host_words(args)}{engine}"
 
@@ -182,10 +183,9 @@ def _preflight(args: argparse.Namespace) -> int:
 
 
 def _deploy(args: argparse.Namespace) -> int:
-    engine = args.engine or "llama.cpp"
     try:
         settings = deploy.model_settings(
-            engine=engine,
+            engine=args.engine,
             model_path=args.model_path,
             repo=args.repo,
             file=args.file,
@@ -202,7 +202,7 @@ def _deploy(args: argparse.Namespace) -> int:
         print("參數錯誤：switch 需要 --model-path，或 --repo（llama.cpp 與 basalt 另加 --file）", file=sys.stderr)
         return EXIT_UNAVAILABLE
     stream = _Stream()
-    result = deploy.run_action(_transport(args), args.command, settings, stream, engine)
+    result = deploy.run_action(_transport(args), args.command, settings, stream, args.engine)
     if result.exit_status != 0:
         print(f"\n{args.command} 沒有完成（遠端腳本以 {result.exit_status} 結束）。", file=sys.stderr)
         if stream.asked_terminal:
@@ -289,30 +289,30 @@ def main(argv: list[str] | None = None) -> int:
         return _HANDLERS[args.command](args)
     except HostKeyError as error:
         print(
-            f"host key 無法驗證：{clean_text(str(error))}\n"
+            f"host key 無法驗證：{clean_value(str(error))}\n"
             "請先用 ssh 連線一次（有連接埠時是 ssh -p 連接埠 使用者@主機）並確認主機指紋，再重新執行。",
             file=sys.stderr,
         )
     except AuthError as error:
         print(
-            f"認證失敗：遠端主機不接受這組登入憑證（{clean_text(str(error))}）\n"
+            f"認證失敗：遠端主機不接受這組登入憑證（{clean_value(str(error))}）\n"
             "RISU 只用 SSH 金鑰登入；有密碼保護的金鑰請先加入 ssh-agent。",
             file=sys.stderr,
         )
     except LocalSetupError as error:
         print(
-            f"本機 SSH 設定無法使用：{clean_text(str(error))}\n"
+            f"本機 SSH 設定無法使用：{clean_value(str(error))}\n"
             "若私鑰有密碼保護，請先用 ssh-add 加入 ssh-agent，並拿掉 --identity。",
             file=sys.stderr,
         )
     except UploadError as error:
         print(
-            f"無法把部署腳本寫到遠端主機（{clean_text(str(error))}）\n"
+            f"無法把部署腳本寫到遠端主機（{clean_value(str(error))}）\n"
             "請確認以 root 登入，而且 /workspace 可以寫入。",
             file=sys.stderr,
         )
     except ConnectError as error:
-        print(f"連線失敗：無法連到遠端主機（{clean_text(str(error))}）", file=sys.stderr)
+        print(f"連線失敗：無法連到遠端主機（{clean_value(str(error))}）", file=sys.stderr)
     except ProtocolError as error:
         print(f"輸出格式錯誤：遠端腳本的輸出無法解讀（{clean_text(str(error))}）", file=sys.stderr)
     except KeyboardInterrupt:

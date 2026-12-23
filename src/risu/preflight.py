@@ -29,8 +29,7 @@ class PreflightReport:
 
 
 def parse_report(stdout: str) -> PreflightReport:
-    # 只在換行處分行：splitlines() 連值裡面的其他字元也會拿來分行。
-    lines = [line.removesuffix("\r") for line in stdout.split("\n")]
+    lines = stdout.splitlines()
     if _HEADER not in lines:
         raise ProtocolError("輸出中找不到 header")
     checks = []

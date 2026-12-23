@@ -1,4 +1,4 @@
-"""v0.1.0 fixture：凍結的腳本經 SSH 建立健康的 Deployment，目前的 risu 讀得到它的 Key。"""
+"""v0.1.0 fixture：凍結的腳本經 SSH 建立健康的 Deployment，目前的 risu 能操作它，只有 risu key 顯示 Key。"""
 
 import hashlib
 import shlex
@@ -124,6 +124,8 @@ def test_the_commands_work_on_a_v010_deployment_without_showing_its_key(
 
     switched = run("switch", "--engine", engine, "--model-path", with_keys)
     assert "\u202e" not in switched, switched
+    if engine != "basalt":
+        assert "[REDACTED]" in switched, switched
     follow_the_key_hint(switched, "--engine", engine)
     assert gateway_status(container, "/v1/models", key) == "200"
     run("status")

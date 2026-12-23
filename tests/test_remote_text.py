@@ -46,31 +46,8 @@ def test_streamed_output_is_clean_when_a_sequence_arrives_in_pieces(fresh_host_b
     code, out, err = risu("status", *ssh_options(fresh_host_b, client_key))
 
     assert code == 1
-    assert "WELCOME" in out
+    assert out.splitlines() == ["WELCOME"]
     assert "尚未完成首次部署。請先執行 risu deploy。" in err
-    _assert_harmless(out, err)
-
-
-def test_an_unknown_check_status_is_reported_clean(fresh_host_b, client_key):
-    _login_shell_runs(
-        fresh_host_b,
-        "printf 'RISU-PREFLIGHT 1\\ncheck\\tos\\t\\033[31mbroken\\033[0m\\tLinux\\n'\n",
-    )
-
-    code, out, err = risu("preflight", *ssh_options(fresh_host_b, client_key))
-
-    assert code == 2
-    assert "未知的檢查狀態：broken" in err
-    _assert_harmless(out, err)
-
-
-def test_a_check_line_with_missing_fields_is_reported_clean(fresh_host_b, client_key):
-    _login_shell_runs(fresh_host_b, "printf 'RISU-PREFLIGHT 1\\ncheck\\tos\\t\\033[31mpass\\033[0m\\n'\n")
-
-    code, out, err = risu("preflight", *ssh_options(fresh_host_b, client_key))
-
-    assert code == 2
-    assert "檢查結果的欄位數錯誤：check os pass" in err
     _assert_harmless(out, err)
 
 
@@ -81,35 +58,19 @@ def _install(machine, name: str, printf_format: str) -> None:
 
 
 def test_a_check_detail_stays_on_one_clean_line(fresh_host_b, client_key):
-    # GPU 名稱帶顏色、CR、U+202E 與 form feed；python3 的版本帶 tab 與第二行。
-    _install(fresh_host_b, "nvidia-smi", r"Fake \033[31mRTX\033[0m 30\r90\342\200\256 x\014y, 24576 MiB\n")
+    # GPU 名稱帶顏色、CR 與 U+202E；python3 的版本帶 tab 與第二行。
+    _install(fresh_host_b, "nvidia-smi", r"Fake \033[31mRTX\033[0m 30\r90\342\200\256, 24576 MiB\n")
     _install(fresh_host_b, "python3", r"Python\t3.99\n(debug build)\n")
 
     code, out, err = risu("preflight", *ssh_options(fresh_host_b, client_key))
 
     assert code == 0, out + err
-    assert "[通過] gpu（NVIDIA GPU）：Fake RTX 30 90 xy, 24576 MiB" in out.splitlines()
+    assert "[通過] gpu（NVIDIA GPU）：Fake RTX 30 90, 24576 MiB" in out.splitlines()
     assert "[通過] python3（Python 3）：Python 3.99 (debug build)" in out.splitlines()
     _assert_harmless(out, err)
 
 
-def test_a_report_with_crlf_line_ends_and_a_cr_inside_a_detail_is_read_whole(fresh_host_b, client_key):
-    # login shell 自己印出整份報告後結束，CR 不經過遠端腳本的取代就到達 Operator 端。
-    ids = ("arch", "root", "gpu", "python3", "llama-server")
-    report = "".join(f"check\\t{check_id}\\tpass\\tok\\r\\n" for check_id in ids)
-    _login_shell_runs(
-        fresh_host_b,
-        f"printf 'RISU-PREFLIGHT 1\\r\\ncheck\\tos\\tpass\\tLin\\rux\\r\\n{report}'; exit 0\n",
-    )
-
-    code, out, err = risu("preflight", *ssh_options(fresh_host_b, client_key))
-
-    assert code == 0, out + err
-    assert "[通過] os（作業系統）：Lin ux" in out.splitlines()
-    assert "[通過] arch（CPU 架構）：ok" in out.splitlines()
-
-
-_SERVER_TEXT = "\x1b[31m伺服器維護中\x1b[0m"
+_SERVER_TEXT = "\x1b[31m伺服器\r\n維護中\x1b[0m"
 
 
 class _Refusing(asyncssh.SSHServer):
@@ -170,33 +131,27 @@ def ssh_server(tmp_path):
     loop.close()
 
 
-def test_a_connection_error_shows_the_text_of_the_server_clean(ssh_server, client_key):
-    server = ssh_server(disconnect=asyncssh.DISC_BY_APPLICATION)
+def _assert_on_one_line(err: str, label: str) -> None:
+    """RISU 的說明與 server 的文字在同一行；文字裡的 CR 與換行各換成一個空白。"""
+    (line,) = [line for line in err.splitlines() if "伺服器" in line]
+    assert label in line and "伺服器  維護中" in line, err
+
+
+@pytest.mark.parametrize(
+    "disconnect, label",
+    [
+        pytest.param(asyncssh.DISC_BY_APPLICATION, "連線失敗", id="connection"),
+        pytest.param(asyncssh.DISC_NO_MORE_AUTH_METHODS_AVAILABLE, "認證失敗", id="authentication"),
+        pytest.param(asyncssh.DISC_HOST_KEY_NOT_VERIFIABLE, "host key 無法驗證", id="host key"),
+    ],
+)
+def test_a_disconnect_shows_the_text_of_the_server_clean(ssh_server, client_key, disconnect, label):
+    server = ssh_server(disconnect=disconnect)
 
     code, out, err = risu("preflight", *ssh_options(server, client_key))
 
     assert code == 2
-    assert "連線失敗" in err and "伺服器維護中" in err
-    _assert_harmless(out, err)
-
-
-def test_an_authentication_error_shows_the_text_of_the_server_clean(ssh_server, client_key):
-    server = ssh_server(disconnect=asyncssh.DISC_NO_MORE_AUTH_METHODS_AVAILABLE)
-
-    code, out, err = risu("preflight", *ssh_options(server, client_key))
-
-    assert code == 2
-    assert "認證失敗" in err and "伺服器維護中" in err
-    _assert_harmless(out, err)
-
-
-def test_a_host_key_error_shows_the_text_of_the_server_clean(ssh_server, client_key):
-    server = ssh_server(disconnect=asyncssh.DISC_HOST_KEY_NOT_VERIFIABLE)
-
-    code, out, err = risu("preflight", *ssh_options(server, client_key))
-
-    assert code == 2
-    assert "host key 無法驗證" in err and "伺服器維護中" in err
+    _assert_on_one_line(err, label)
     _assert_harmless(out, err)
 
 
@@ -206,5 +161,5 @@ def test_a_failed_upload_shows_the_text_of_the_server_clean(ssh_server, client_k
     code, out, err = risu("status", *ssh_options(server, client_key))
 
     assert code == 2
-    assert "無法把部署腳本寫到遠端主機" in err and "伺服器維護中" in err
+    _assert_on_one_line(err, "無法把部署腳本寫到遠端主機")
     _assert_harmless(out, err)

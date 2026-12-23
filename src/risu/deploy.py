@@ -118,23 +118,16 @@ fi
 """
 
 
-# 傳回 Key 檔的內容，連續的空白縮成一個；超過上限的部分在 Operator 端視為不能用。
-# 不是一般檔案（不存在、指向不存在的 link、資料夾、FIFO）時不開啟它。
+# 傳回 Key 檔的內容；不是一般檔案（不存在、指向不存在的 link、資料夾、FIFO）時不開啟它。
 # 回應是 header、路徑、內容；header 之前可能有 login shell 印出的文字。
 _KEY_HEADER = "RISU-KEY 1"
-_KEY_LIMIT = 65536
 _READ_KEY = f"""
-set -o pipefail
 printf '{_KEY_HEADER}\\n%s\\n' "$key"
 if [[ ! -f $key ]]; then exit 3; fi
-cat -- "$key" 2>/dev/null | tr '\\t\\r\\n' '   ' | tr -s ' ' | head -c {_KEY_LIMIT + 1}
-status=${{PIPESTATUS[0]}}
-# 141：超過上限時 head 先結束，cat 收到 SIGPIPE；這不是讀取錯誤。
-[[ $status -eq 0 || $status -eq 141 ]] || exit 4
-exit 0
+cat -- "$key" 2>/dev/null || exit 4
 """
-# 上面的指令把 tab、CR、LF 都換成空白，所以這裡只需要允許空白。字元逐一列出範圍，只含 ASCII。
-_USABLE_KEY = re.compile(r" *([A-Za-z0-9_-]+) *")
+# 可用的 Key 檔內容。字元逐一列出範圍，只含 ASCII。
+_USABLE_KEY = re.compile(r"[ \t\r\n]*([A-Za-z0-9_-]+)[ \t\r\n]*")
 
 
 def run_action(
@@ -207,7 +200,7 @@ def read_key(transport: Transport, engine: str | None = None) -> CommandResult:
     if result.exit_status != 0:
         raise KeyFileError(path, unreadable=result.exit_status == 4)
     usable = _USABLE_KEY.fullmatch(content)
-    if len(content) > _KEY_LIMIT or usable is None:
+    if usable is None:
         raise KeyFileError(path)
     return replace(result, stdout=usable[1] + "\n")
 

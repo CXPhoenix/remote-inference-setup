@@ -13,10 +13,8 @@
 set +x
 set -Eeuo pipefail
 umask 077
-# 持有 API Key、Key 檔內容或遮蔽前文字的變數不匯出，腳本啟動的程式拿不到它們的值；
-# 主機的環境可能匯出同名的變數，或以 SHELLOPTS 開啟 allexport。
-set +a
-export -n API_KEY HIDDEN content line key out before reply BASH_REMATCH
+# API Key 不 export：腳本啟動的程式拿不到它。
+export -n API_KEY
 
 ACTION="${1:-deploy}"
 APP=/workspace/basalt-llm
@@ -29,78 +27,6 @@ LOG="$APP/logs/basalt.log"
 CADDYFILE="$APP/caddy/Caddyfile"
 CADDY_PIDFILE="$APP/run/caddy.pid"
 CADDY_LOG="$APP/logs/caddy.log"
-
-# ---------- 含有外部值的訊息 ----------
-# 逐一列出字元，不用範圍：範圍的意思隨主機的 locale 改變。
-KEY_CHARS='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-'
-HIDDEN=()   # 不可出現在輸出裡的值，由 load_key 填入
-
-# 移除跳脫序列、控制字元（換行、CR、tab 除外）、看不見的格式字元，以及 RISU 產生的 Key 格式。
-clean_text() {
-  tr -d '\000' | LC_ALL=C sed -E '
-    s/[\x01-\x06\x08\x0b\x0c\x0e-\x1a\x1c-\x1f\x7f]//g
-    s/\xc2\x9b/\x1b[/g; s/\xc2\x9d/\x1b]/g; s/\xc2\x9c/\x1b\\/g; s/\xc2[\x90\x98\x9e\x9f]/\x1bP/g
-    s/\x1b\[[0-?]*[ -\/]*[@-~]?//g
-    s/\x1b\][^\x07\x1b]*(\x07|\x1b\\)?//g
-    s/\x1b[PX^_][^\x1b]*(\x1b\\)?//g
-    s/\x1b[ -\/]*[0-~]?//g
-    s/\x07|\x1b|\xc2[\x80-\x9f\xad]//g
-    s/\xd8\x9c|\xe2\x80[\x8b-\x8f\xaa-\xae]|\xe2\x81[\xa0-\xaf]|\xef\xbb\xbf|\xf3\xa0[\x80\x81][\x80-\xbf]//g
-    s/sk-[A-Za-z0-9_-]{32,}/[REDACTED]/g'
-}
-
-# 把 HIDDEN 的值換成 [REDACTED]。16 個字元以上在任何位置都換；較短的只換獨立的詞，否則一個字母的 Key 會毀掉所有訊息。
-hide_keys() {
-  local line key out before
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    for key in ${HIDDEN[@]+"${HIDDEN[@]}"}; do
-      if (( ${#key} >= 16 )); then line="${line//"$key"/[REDACTED]}"; continue; fi
-      out=''
-      while [[ "$line" == *"$key"* ]]; do
-        before="${line%%"$key"*}"; line="${line#*"$key"}"
-        if [[ "$out$before" == *["$KEY_CHARS"] || "$line" == ["$KEY_CHARS"]* ]]; then out+="$before$key"; else out+="$before[REDACTED]"; fi
-      done
-      line="$out$line"
-    done
-    printf '%s\n' "$line"
-  done
-}
-
-# shown <文字>…：併成一行，清理後遮蔽 Key。要縮短的話，在這之後。
-shown() { printf '%s\n' "${*//[$'\t\r\n']/ }" | clean_text | hide_keys; }
-say() { shown "$*" >&2; }
-fail() { { printf '[ERROR] '; shown "$*"; } >&2; exit 1; }
-
-# load_key：讀一次 Key 檔，結果放進 KEY_STATE（usable、absent、unusable、unreadable）與 API_KEY。
-# 可用：一般檔案，內容是一段 KEY_CHARS，前後只能有空白、tab、CR 或 LF。absent 是不存在或空的檔案。
-load_key() {
-  local content line pattern=$'^[ \t\r\n]*(['"$KEY_CHARS"$']+)[ \t\r\n]*$'
-  API_KEY=''; HIDDEN=()
-  [[ -e "$KEY" ]] || { KEY_STATE=absent; return 0; }
-  [[ -f "$KEY" ]] || { KEY_STATE=unusable; return 0; }
-  # 變數放不下 NUL，先換成不合法的字元；結尾的 x 讓命令替換留住換行。
-  content="$({ cat -- "$KEY" | tr '\000' '!'; } 2>/dev/null && printf x)" || { KEY_STATE=unreadable; return 0; }
-  content="${content%x}"
-  [[ -n "$content" ]] || { KEY_STATE=absent; return 0; }
-  if [[ "$content" =~ $pattern ]]; then KEY_STATE=usable; API_KEY="${BASH_REMATCH[1]}"; HIDDEN=("$API_KEY"); return 0; fi
-  KEY_STATE=unusable
-  # 不能用的檔案裡每一行都當成 Key 來遮蔽（最多 100 行）。
-  content="${content//$'\r'/$'\n'}"
-  while [[ -n "$content" ]] && (( ${#HIDDEN[@]} < 100 )); do
-    line="${content%%$'\n'*}"
-    if [[ "$content" == *$'\n'* ]]; then content="${content#*$'\n'}"; else content=''; fi
-    line="${line#"${line%%[! $'\t']*}"}"; line="${line%"${line##*[! $'\t']}"}"
-    [[ -z "$line" ]] || HIDDEN+=("$line")
-  done
-}
-
-# 不能用或讀不到的 Key 檔：在下載與更動服務之前就停下，檔案留在原處。
-require_key() {
-  case "$KEY_STATE" in
-    unusable) fail "API Key 檔的內容不能用：$KEY。它必須是一行英文字母、數字、- 或 _。檔案與服務都沒有變動。" ;;
-    unreadable) fail "讀不到 API Key 檔：$KEY。檔案與服務都沒有變動。" ;;
-  esac
-}
 
 # 釘住的官方 release 與其 SHA-256（取自該 release 的 release.json，2026-12-22）。
 BASALT_VERSION=0.10.0
@@ -124,6 +50,43 @@ CUDART_SHA256=c8bac87371713312b3eef65b616c87356c718bbb218e8287b220d942b5c91782
 # Caddy 的版本與 SHA-256 與 deploy_student_llama.sh 查核的相同（2026-11-20）。
 CADDY_VERSION=2.11.9
 CADDY_SHA256_AMD64=5b8cb7faf8726a2028ad96a66e54e6e81e8f361bc6175e5d22bbd997cc5177fb
+
+API_KEY=''
+# 把 API Key 與 RISU 產生的 Key 格式換成 [REDACTED]；控制字元由 CLI 清理。
+hide_keys() {
+  local line
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -z "$API_KEY" ]] || line="${line//"$API_KEY"/[REDACTED]}"
+    printf '%s\n' "$line"
+  done | LC_ALL=C sed -E 's/sk-[A-Za-z0-9_-]{40,}/[REDACTED]/g'
+}
+# 一則含有外部值的訊息：併成一行，遮蔽 Key。要縮短的話，在這之後。
+shown() { local text="$*"; printf '%s\n' "${text//[$'\t\r\n']/ }" | hide_keys; }
+say() { shown "$*" >&2; }
+fail() { say "[ERROR] $*"; exit 1; }
+
+# load_key：讀一次 Key 檔，結果放進 KEY_STATE（usable、absent、unusable、unreadable）與 API_KEY。
+# 可用：一般檔案，內容是一段英文字母、數字、- 或 _，前後只能有空白、tab、CR 或 LF。absent 是不存在或空的檔案。
+load_key() {
+  local content pattern=$'^[ \t\r\n]*([A-Za-z0-9_-]+)[ \t\r\n]*$'
+  API_KEY=''
+  [[ -e "$KEY" ]] || { KEY_STATE=absent; return 0; }
+  [[ -f "$KEY" ]] || { KEY_STATE=unusable; return 0; }
+  # 變數放不下 NUL，先換成不合法的字元；結尾的 x 讓命令替換留住換行。
+  content="$({ cat -- "$KEY" | tr '\000' '!'; } 2>/dev/null && printf x)" || { KEY_STATE=unreadable; return 0; }
+  content="${content%x}"
+  [[ -n "$content" ]] || { KEY_STATE=absent; return 0; }
+  KEY_STATE=unusable
+  if [[ "$content" =~ $pattern ]]; then KEY_STATE=usable; API_KEY="${BASH_REMATCH[1]}"; fi
+}
+
+# 不能用或讀不到的 Key 檔：在下載與更動服務之前就停下，檔案留在原處。
+require_key() {
+  case "$KEY_STATE" in
+    unusable) fail "API Key 檔的內容不能用：$KEY。它必須是一行英文字母、數字、- 或 _。Key 檔與服務都沒有變動。" ;;
+    unreadable) fail "讀不到 API Key 檔：$KEY。Key 檔與服務都沒有變動。" ;;
+  esac
+}
 
 case "$ACTION" in
   deploy|switch|status|verify|restart|stop|limits) [[ $# -le 1 ]] || fail '此動作不接受額外參數。' ;;
@@ -228,6 +191,9 @@ stop_server() {
 # 直接問 loopback 上的 Basalt，不經 Gateway（Gateway 不轉送 /health）。/health 不需要 Key。
 health() { curl -q -fsS --max-time 5 "http://127.0.0.1:$1/health" 2>/dev/null; }
 
+# show_log <記錄檔> <啟動前的大小> <行數>：只摘錄這次啟動寫下的最後幾行。
+show_log() { tail -c "+$(($2 + 1))" "$1" | tail -n "$3" | hide_keys >&2 || true; }
+
 if [[ "$ACTION" == status ]]; then
   if running_pid "$PIDFILE" basalt; then say "basalt: running PID $RUNNING_PID"; else say 'basalt: stopped'; fi
   if running_pid "$CADDY_PIDFILE" caddy; then say "caddy: running PID $RUNNING_PID"; else say 'caddy: stopped'; fi
@@ -238,7 +204,7 @@ if [[ "$ACTION" == status ]]; then
 fi
 if [[ "$ACTION" == stop ]]; then
   stop_server
-  rm -f "$ENGINE_KEY" "$ENGINE_KEY.tmp"
+  rm -f "$ENGINE_KEY"
   say '本腳本管理的服務已停止；模型、設定與金鑰均保留。'
   exit 0
 fi
@@ -246,13 +212,13 @@ fi
 verify() {
   local port="$1" name="$2" body reply
   body="{\"model\":\"$name\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the word ready.\"}],\"max_tokens\":32,\"reasoning_effort\":\"none\"}"
-  reply="$(curl -fsS --max-time "$REPLY_LIMIT" "http://127.0.0.1:$port/v1/chat/completions" \
+  reply="$(curl -q -fsS --max-time "$REPLY_LIMIT" "http://127.0.0.1:$port/v1/chat/completions" \
     -H 'Content-Type: application/json' -H "Authorization: Bearer $API_KEY" -d "$body")" \
     || fail '驗證失敗：/v1/chat/completions 沒有成功回應。請看 '"$LOG"
   if [[ "$reply" != *'"choices"'* ]]; then
     reply="$(shown "$reply")"; fail "驗證失敗：回應不含 choices：${reply:0:300}"
   fi
-  code="$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/v1/models" || true)"
+  code="$(curl -q -sS --max-time 30 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/v1/models" || true)"
   [[ "$code" == 401 ]] || fail "驗證失敗：未帶 API Key 的請求應得到 401，實際是 $code。"
   say '本機驗證完成：經 Gateway 帶 API Key 的請求成功，未帶 Key 的請求得到 401。'
 }
@@ -403,11 +369,12 @@ fi
   || fail 'PRIVATE_PORT 必須是 1–65535，且不同於 PUBLIC_PORT。'
 [[ "$MODEL" != *'"'* && "$MODEL" != *\\* ]] || fail '模型路徑不可含引號或反斜線。'
 
+# 建立 Key 與寫設定用的是 Key 檔此刻的內容。
+load_key; require_key
 if [[ "$KEY_STATE" == absent ]]; then
   ( set +o pipefail; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' | sed 's/^/sk-risu-/' > "$KEY.tmp" )
   mv -f "$KEY.tmp" "$KEY"
   load_key
-  [[ "$KEY_STATE" == usable ]] || fail "建立不出可用的 API Key 檔：$KEY"
   [[ ! -s "$SAVED" ]] || say '原本的 API Key 檔不存在或是空的，已建立新的 Key：先前發出的 Key 全部失效。執行 risu key 查看新的 Key。'
 fi
 chmod 600 "$KEY"
@@ -419,8 +386,7 @@ mv -f "$CONFIG.tmp" "$CONFIG"
 
 # Caddyfile 與 deploy_student_llama.sh 產生的相同：完整比對 Key、只放行三條 API 路徑。
 # 可用的 Key 只含英文字母、數字、- 與 _，不含 Caddyfile 的特殊字元。
-# 含 Key 的那一行用 printf 寫：舊版 Bash 會把 here-document 存成暫存檔。
-{ cat <<CADDYFILE_EOF
+cat > "$CADDYFILE.tmp" <<CADDYFILE_EOF
 {
     admin off
     persist_config off
@@ -439,9 +405,7 @@ mv -f "$CONFIG.tmp" "$CONFIG"
 http://:$PORT {
     bind 0.0.0.0
     @unauthorized {
-CADDYFILE_EOF
-  printf '        not vars_regexp auth {http.request.header.Authorization} "^Bearer (?:%s)$"\n' "$API_KEY"
-  cat <<CADDYFILE_EOF
+        not vars_regexp auth {http.request.header.Authorization} "^Bearer (?:$API_KEY)\$"
     }
     @models {
         method GET
@@ -477,20 +441,18 @@ CADDYFILE_EOF
     }
 }
 CADDYFILE_EOF
-} > "$CADDYFILE.tmp"
 chmod 600 "$CADDYFILE.tmp"
 mv -f "$CADDYFILE.tmp" "$CADDYFILE"
 export XDG_DATA_HOME="$APP/data" XDG_CONFIG_HOME="$APP/caddy"
-"$CADDY" validate --config "$CADDYFILE" --adapter caddyfile 2>&1 | clean_text | hide_keys >&2 || fail 'Caddyfile 驗證失敗。'
+"$CADDY" validate --config "$CADDYFILE" --adapter caddyfile 2>&1 | hide_keys >&2 || fail 'Caddyfile 驗證失敗。'
+
+# Basalt 讀這份副本。寫不出來就不停止現有的服務，也不啟動引擎。
+printf '%s\n' "$API_KEY" > "$ENGINE_KEY.tmp" && mv -f "$ENGINE_KEY.tmp" "$ENGINE_KEY" \
+  || fail "寫不出引擎要讀的 API Key 副本：$ENGINE_KEY。服務沒有停止。"
 
 printf 'BASALT_HOME=%s\nMODEL=%s\nNAME=%s\nCTX=%s\nPORT=%s\nPRIVATE=%s\n' \
   "$HOME_DIR" "$MODEL" "$NAME" "$CTX" "$PORT" "$PRIVATE" > "$SAVED.tmp"
 mv -f "$SAVED.tmp" "$SAVED"
-
-# Basalt 讀這份副本。寫不出來就不停止現有的服務，也不啟動引擎。
-rm -f "$ENGINE_KEY.tmp"
-printf '%s\n' "$API_KEY" > "$ENGINE_KEY.tmp" && mv -fT "$ENGINE_KEY.tmp" "$ENGINE_KEY" \
-  || fail "寫不出引擎要讀的 API Key 副本：$ENGINE_KEY。服務沒有停止。"
 
 stop_server
 log_size="$(stat -c %s "$LOG" 2>/dev/null || echo 0)"
@@ -512,7 +474,7 @@ while (( waited <= LOAD_LIMIT )); do
   # 每次檢查前先等 1 秒。
   sleep 1
   waited=$((waited + 1))
-  running_pid "$PIDFILE" basalt || { tail -c "+$((log_size + 1))" "$LOG" | tail -n 30 | clean_text | hide_keys >&2 || true; fail 'basalt 啟動後隨即結束；上面是記錄檔的最後幾行。'; }
+  running_pid "$PIDFILE" basalt || { show_log "$LOG" "$log_size" 30; fail "basalt 啟動後隨即結束。請看 $LOG"; }
   health_status=0
   reply="$(health "$PRIVATE")" || health_status=$?
   if (( health_status == 0 )) && [[ "$reply" =~ \"loaded\"[[:space:]]*:[[:space:]]*true ]]; then loaded=1; break; fi
@@ -528,9 +490,9 @@ echo $! > "$CADDY_PIDFILE"
 for i in $(seq 1 40); do
   # 每次檢查前先等 0.5 秒。
   sleep 0.5
-  code="$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/v1/models" 2>/dev/null || true)"
+  code="$(curl -q -sS --max-time 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/v1/models" 2>/dev/null || true)"
   [[ "$code" == 401 ]] && break
-  running_pid "$CADDY_PIDFILE" caddy || { tail -c "+$((caddy_log_size + 1))" "$CADDY_LOG" | tail -n 20 | clean_text | hide_keys >&2 || true; fail 'caddy 啟動後隨即結束；上面是記錄檔的最後幾行。'; }
+  running_pid "$CADDY_PIDFILE" caddy || { show_log "$CADDY_LOG" "$caddy_log_size" 20; fail "caddy 啟動後隨即結束。請看 $CADDY_LOG"; }
 done
 [[ "$code" == 401 ]] || fail "Gateway 沒有就緒（未帶 Key 的請求得到 $code，應為 401）。請看 $CADDY_LOG"
 verify "$PORT" "$NAME"
