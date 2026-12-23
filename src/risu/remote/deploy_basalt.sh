@@ -10,7 +10,7 @@
 #   RISU_*_SECONDS（時間限制，見下方）；診斷用的 limits 動作只印出這些秒數
 # Gateway 是 Caddy：它完整比對 Bearer Key、限制方法與路徑，再轉給只綁 loopback 的 Basalt。
 # v0.1.0 只支援 x86_64。
-set +x
+set +ax
 set -Eeuo pipefail
 umask 077
 # API Key、token 與引擎的回應只留在這支腳本裡，不經環境變數交給它啟動的程式。
@@ -60,9 +60,9 @@ hide_keys() {
     [[ -z "$API_KEY" ]] || line="${line//"$API_KEY"/[REDACTED]}"
     [[ -z "$HUB_TOKEN" ]] || line="${line//"$HUB_TOKEN"/[REDACTED]}"
     printf '%s\n' "$line"
-  done | LC_ALL=C sed -E 's/sk-[A-Za-z0-9_-]{40,}/[REDACTED]/g'
+  done | LC_ALL=C sed -u -E 's/sk-[A-Za-z0-9_-]{40,}/[REDACTED]/g'
 }
-# 一則含有外部值的訊息：併成一行，遮蔽 Key。要縮短的話，在這之後。
+# 一則含有外部值的訊息：併成一行，遮蔽 Key 與 token。要縮短的話，在這之後。
 shown() { local text="$*"; printf '%s\n' "${text//[$'\t\r\n']/ }" | hide_keys; }
 say() { shown "$*" >&2; }
 fail() { say "[ERROR] $*"; exit 1; }

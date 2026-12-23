@@ -75,7 +75,7 @@ held back and while the services run.
 | 4 | CLI, processes | The Remote Host's own environment has a token under either name: the download works, and only the download step and RISU's scripts for it have the token. The shells the host starts before RISU has control are exempt | 2 (llama.cpp, Basalt) | AC-49 | both names, `HF_TOKEN` first; only `HUGGING_FACE_HUB_TOKEN`; the Operator's token wins; a local model; `prepare`, `preflight`, `key`, upload |
 | 5 | CLI, proxy settings | Requests to loopback go there directly: proxy variables and `~/.curlrc` point to a port where nobody listens, and every command succeeds. Positive control first: only the direct curl gets through | the containers of row 1 | AC-48 | proxy variables and `~/.curlrc` (`proxy`, `connect-to`) together |
 | 6 | CLI, files | Every file that holds a key belongs to root with mode 600 | the containers of row 1 | ticket, "Settled" | after `switch` and `restart`; a missing expected file is an error |
-| 7 | CLI, v0.1.0 fixture | `deploy` with the same options and a token, then `restart`: the services have no token, the API Key is unchanged; `status`, `verify` and `stop` work | E3 | AC-49; ticket, criterion 4 | upgrade |
+| 7 | CLI, v0.1.0 fixture | One test per engine for T-0001, T-0002 and this ticket (`tests/test_v010.py`): the commands work and keep the API Key; after `deploy` with the same options and a token, and after `restart`, the services have no token | E3 | AC-49; ticket, criterion 4 | upgrade; the shortest internal key |
 
 Decisions, on the same authority:
 
@@ -196,7 +196,7 @@ user's advance acceptance of 2026-12-22; the user has not reviewed them. Securit
   Host whose shells print commands or export every variable changes nothing for the token (C-12, N-3).
 - Changed in tests and text: F-01, F-05, F-06, F-07, F-09, F-11, F-12, F-13, F-14. F-08: the output of the
   measurements is kept with the session. F-10: the full run follows the merge with T-0002.
-- With the merge of T-0002: C-01, N-1, N-2.
+- With the merge of T-0002: N-1, N-2. C-01 stays a limit, see the merge below.
 - Left as it is: F-03, F-04, C-02, C-05, C-10, C-11, C-15, C-16, C-18, C-19, C-20, N-4. Owned by other tickets or by
   the next epic: C-03, C-06 to C-09, C-13, C-14, C-17.
 
@@ -218,7 +218,7 @@ Decided by the master under the user's advance acceptance of 2026-12-22 and the 
 or data is at risk. Rows 2 to 7 of the test plan table above are changed accordingly; the product is unchanged.
 The coverage report table is renewed with the final gate.
 
-- Cut: T2 to T5, T7 to T9, T11, T12, T14, T15, T16. Kept until the merge with T-0002: T6, T10, P3, P5.
+- Cut: T2 to T5, T7 to T9, T11, T12, T14, T15, T16. T6, T10, P3 and P5 followed with the merge of T-0002.
 - No test any more for: the upload with a read-only token variable (R-01), a key file or folder whose mode was
   widened (R-07), the key files after a failed deployment, a Remote Host whose shells print commands or export
   every variable (C-12, N-3), `deploy` with saved settings and a host token (P-06), `switch` on a v0.1.0
@@ -226,3 +226,41 @@ The coverage report table is renewed with the final gate.
 - The shorter tests fail when the product is broken: `loopback_curl` without `--noproxy` (row 5), no hiding of the
   token (row 3), a Gateway file with mode 644 (row 6), the two host names in the other order and the host's token
   given out for a local model (row 4).
+
+### 2026-12-23 — merge of main with T-0002 (ab2a53a), review and coverage report table
+
+Merge commit 3649ea6. Decided by the master under the user's advance acceptance of 2026-12-22:
+
+- Each script hides values in one place: the token joined `hide_keys`/`shown` in the Basalt script and
+  `HIDDEN`/`shown()` in `manager.py` (N-1, P3). `manager.py` knows only `HF_TOKEN`; `service.sh` picks the name (P5).
+- `verify` of Basalt uses the key without the blanks around it and hands it to curl through a pipe (N-2). This closes
+  the gap that T-0002 lists for this ticket: no argument of any process has a key.
+- The scripts hide and the CLI removes control characters afterwards, so C-01 stays a limit.
+- One v0.1.0 test per engine instead of three (T6). The test of a damaged key file is gone (T10); T-0002 covers
+  such files.
+
+A fresh reviewer read ab2a53a..3649ea6: 12 findings (G), none high. The master's rule: fix what a teacher can really
+meet or what lets a key, a token or data out; name the rest in one line.
+
+- Fixed: G-03, messages of the Basalt download appear at once although they are searched for secrets (measured);
+  G-05, the Basalt script switches off "export every variable" (measured). Neither has a test of its own.
+- Text: G-01, G-02, G-08 to G-12.
+- Not covered: G-04, a v0.1.0 Deployment of a local model; that code did not change. Limits: G-06, a host that
+  exports a variable called `text` shows a message to one short process of root before the key in it is hidden;
+  G-07, a key that is a part of the token.
+
+Coverage report table. Commit 3649ea6, clean tree: `uv run pytest -n 4 --durations=15 --cov=risu
+--cov-report=term-missing`, exit 0, 216 passed in 402.29 s, no warnings. `src/risu`: 95 % (459 statements, 25
+missed). It replaces the table of stage 5; the final gate runs again without `-n`.
+
+| Seam | Tests | Measured coverage | Acceptance criterion | Uncovered, and why |
+|---|---|---|---|---|
+| Exec record (row 0) | `test_exec_record.py`, 1 | none: runs in the container | supports AC-46, AC-49 | A process that never calls exec |
+| Arguments, loopback, key files (rows 1, 5, 6) | `test_keys_reach_only_their_recipients`, 3 engines | remote scripts have no number | AC-46, AC-48; "Settled" | Worker processes of a real engine; Nginx, which the CLI does not offer |
+| Token of the Operator, refused tokens (rows 2, 3) | `test_the_token_reaches_only_the_download_step`, 3 engines | `deploy.py` 89 %, `cli.py` 94 % | AC-49 | The real Hugging Face Hub; uv other than 0.14.0 |
+| Token of the Remote Host (row 4) | `test_the_hosts_own_token_reaches_only_the_download_step`, both scripts | `preflight.py` 100 %, `transport.py` 98 % | AC-49 | See "tests cut down" |
+| v0.1.0 upgrade (row 7) | `test_the_commands_work_on_a_v010_deployment_and_keep_its_key`, 3 engines | as above | AC-49; criterion 4 | A local model (G-04) |
+
+Missed lines: `cli.py` 49-50, 159, 174, 209, 227-228, 303, 318-319, 324; `deploy.py` 42, 70, 72, 78, 85, 101, 103,
+105, 144, 226-229; `transport.py` 116, 181. None was added by this ticket. The installation steps that the
+containers never reach are listed under stage 5.
