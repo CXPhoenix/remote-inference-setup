@@ -2,7 +2,7 @@
 id: T-0003
 title: "Keys and the Hugging Face token reach only their recipients"
 epic: 0001-trustworthy-deployments
-status: processing
+status: review
 blocked_by: [T-0001]
 ---
 
@@ -99,3 +99,31 @@ Decisions, on the same authority:
 
 Measured before the first test: with the pinned uv 0.14.0, `uv tool run --from huggingface-hub python` finds
 `hf`, passes on stdin and the exit status, and does the same with `UV_NO_CACHE=1`.
+
+### 2026-12-23 — coverage report table (stage 5)
+
+Commit da849c1, clean tree: `uv run pytest -n 2 --durations=15 --cov=risu --cov-report=term-missing`, exit 0,
+90 passed in 430.43 s, no warnings. Total for `src/risu`: 91 % (368 statements, 34 missed). The final gate runs
+again without `-n`.
+
+| Seam | Tests | Measured coverage | Acceptance criterion | Uncovered, and why |
+|---|---|---|---|---|
+| Exec record (row 0) | `test_exec_record.py`, 1 | none: runs in the container | supports AC-46, AC-49 | A process that never calls exec; empty arguments are dropped |
+| Arguments of every process (row 1) | `test_keys_reach_only_their_recipients`, 3 engines | `deploy.py` 85 %, `cli.py` 90 %; the remote scripts have no number | AC-46 | Worker processes of a real engine: the stand-ins have none |
+| Loopback requests (row 5) | the same 3 | as above | AC-48 | Nginx as Gateway, which the CLI does not offer |
+| Files that hold a key (row 6) | the same 3; `test_a_failed_vllm_deployment_leaves_its_key_files_to_root_only` | as above | ticket, "Settled" | The life of a temporary file while it is written: umask 077 covers it, no test watches it |
+| Token of the Operator (row 2) | `test_the_token_reaches_only_the_download_step`, 3 engines | `deploy.py` as above | AC-49 | A model that needs several files at once from the real Hugging Face Hub |
+| Token of the Remote Host (row 4) | `test_the_hosts_own_token_reaches_only_the_download_step`, 3 cases | `preflight.py` 97 %, `transport.py` 95 % | AC-49 | `prepare` for llama.cpp, see below |
+| Refused token (row 3) | `test_a_refused_token_is_not_shown`, 3 engines | as above | AC-49 | A token with a blank or control character inside, which both scripts refuse, has no test |
+| v0.1.0 upgrade (row 7) | `test_a_v010_deployment_keeps_working_and_its_services_have_no_token`, 3 engines | as above | AC-46, AC-49; criterion 4 | `switch` on a v0.1.0 Deployment |
+
+- Missed lines: `cli.py` 49-50, 160, 175, 210, 228-229, 278, 284, 290, 296, 303-306, 311; `deploy.py` 41, 69, 71,
+  77, 84, 99, 101, 103, 128, 156, 185-188; `preflight.py` 82; `transport.py` 116, 158-159, 181. None of them was
+  added by this ticket.
+- Installation steps the containers never reach: the uv installer, the Basalt archive, the CUDA library, the
+  private glibc for older hosts, and `prepare` for llama.cpp. They get their environment from the same shells as
+  the steps that were seen; that is read from the code, not measured.
+- `manager.py` takes the token out of its own environment and also starts its children with a cleaned one. The
+  tests cannot tell the two apart, so the first has no test of its own.
+- Basalt asks the model repository for the file only; there is no separate look-up of the commit to check.
+- Rows that were green from the start were shown to fail once per mechanism by breaking the product for a moment.
