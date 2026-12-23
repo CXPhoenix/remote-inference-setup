@@ -507,7 +507,7 @@ def shown(message):
     text = re.sub(r'[\t\r\n]', ' ', str(message))
     for key in HIDDEN:
         text = text.replace(key, '[REDACTED]')
-    return re.sub(r'sk-[A-Za-z0-9_-]{40,}', '[REDACTED]', text)
+    return re.sub(r'sk-[A-Za-z0-9_-]{32,}', '[REDACTED]', text)
 
 
 def say(message):

@@ -4,7 +4,7 @@
 
 | 檔案 | 來源 | 取得日期 | SHA-256 取得時（LF 行尾） | SHA-256 隨套件發行（LF 行尾） |
 |---|---|---|---|---|
-| `deploy_student_llama.sh` | <https://llm-classroom-lab.cxphoenix.chatgpt.site/downloads/deploy_student_llama.sh> | 2026-12-22 | `49ca519a9c352864a355ecce8a0a9c9db39f2d5848f0090d2f3b1a0d383684fd` | `dd03c7566fe0dbfe5e53cfef8e3647e597836ed704af6f2b0b624acec846f4dc` |
+| `deploy_student_llama.sh` | <https://llm-classroom-lab.cxphoenix.chatgpt.site/downloads/deploy_student_llama.sh> | 2026-12-22 | `49ca519a9c352864a355ecce8a0a9c9db39f2d5848f0090d2f3b1a0d383684fd` | `7305502f422bcd963dfe567bc2df8d6148b0b1061a03d11856836f7734ac4792` |
 | `prepare_linux_server.sh` | <https://llm-classroom-lab.cxphoenix.chatgpt.site/downloads/prepare_linux_server.sh> | 2026-12-22 | `6fb8820e382949316f2b0fde9d549d8c7f5244ea56c49a5c170ed6809a6c98b8` | `6fb8820e382949316f2b0fde9d549d8c7f5244ea56c49a5c170ed6809a6c98b8` |
 | `prepare_llama_prebuilt.sh` | RISU 自行撰寫；llama.cpp、Ubuntu 24.04 套件與 patchelf 的版本與 SHA-256 釘在腳本開頭 | — | — | — |
 | `prepare_vllm.sh` | RISU 自行撰寫；vLLM 與 transformers 的版本釘在腳本開頭 | — | — | — |

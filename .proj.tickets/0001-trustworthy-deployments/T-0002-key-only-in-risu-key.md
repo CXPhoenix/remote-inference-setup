@@ -58,6 +58,7 @@ Where they differ from the spec, these apply.
 **你會注意到的改變：**
 
 - Key 檔的內容不能用或讀不到時，`deploy`、`switch`、`restart` 會先停下並說明，不影響正在執行的服務。自動補新 Key 由 T-0020 完成。
+- Basalt 的 Key 檔不存在或是空的時，仍像 v0.1.0 一樣建立新 Key，並提醒先前發出的 Key 失效。
 - 自己手寫、含英數字、`-`、`_` 以外字元的 Basalt Key，v0.1.0 能用，之後會被拒絕。
 - 遠端主機上多一份引擎專用的 Key 副本（`secrets/engine-api-key.txt`，只有 root 能讀），`risu stop` 會移除它。
 
@@ -98,7 +99,7 @@ llama.cpp and vLLM and the one for Basalt.
 | 3 | CLI against an SSH server inside the test process, no container | Errors that carry text of the server are cleaned and stay one line | Connection, authentication and host key errors, and a failed upload | AC-50 (connection error) | The server's text contains colour, carriage return and newline; exit 2 and the message of each branch |
 | 4 | CLI, container with saved settings and key file written by the test | `risu key` prints the key and nothing else, or says why not. Misses whether the services accept the value; row 8 shows that. | Usable content for both engine families, the rest for one; with and without `--engine` | AC-43, AC-45 (`risu key`); D5; matrix 1, rows 60, 65 and 66 | stdout compared exactly. Usable: final newline, blanks and CRLF around it, no `sk-`. Unusable (exit 1, empty stdout, names `risu restart`, shows nothing of the content): missing, empty, two lines, another character, BOM, a folder. Read error: exit 1 and its own message. No saved settings, key file absent or present, other family deployed: exit 1, "no Deployment". Login text on stdout: still only the key. A broken answer: exit 2, empty stdout |
 | 5 | CLI, container (existing first-deployment test) | A first `deploy` shows no key and says how to get it | llama.cpp, vLLM, Basalt | AC-42; matrix 8, row 1 | Neither the API Key nor the internal key in the output of `deploy`, `status`, `preflight` after the deployment, and `stop`; the `risu key` command in the completion message works. One assertion in the existing test of `tunnel` |
-| 6 | CLI, container with a v0.1.0 Deployment | The commands of this version work on it, show no key and leave it as it was | llama.cpp, vLLM, Basalt: `status`, `verify`, `key`, `deploy` with equal settings, `restart`, `switch`, a failing `switch`, `stop`, `key` | AC-42; "a healthy v0.1.0 Deployment keeps working"; matrix 8, row 1 | Key file byte-identical after every step; Gateway accepts the key after `restart` and `switch`; working `risu key` command after `deploy`, `switch` and `restart`; a model path that contains the key (vLLM: also the internal key) is shown without it, where the model exists (llama.cpp, vLLM) and where it does not; the path contains U+202E |
+| 6 | CLI, container with a v0.1.0 Deployment | The commands of this version work on it, show no key and leave it as it was | llama.cpp, vLLM, Basalt: `status`, `verify`, `key`, `deploy` with equal settings, `restart`, `switch`, a failing `switch`, `stop`, `key` | AC-42; "a healthy v0.1.0 Deployment keeps working"; matrix 8, row 1 | Key file byte-identical after every step; Gateway accepts the key after `restart` and `switch`; working `risu key` command after `deploy`, `switch` and `restart`; a model path that contains the key (vLLM: also the internal key, of the shortest length the script accepts) is shown without it, where the model exists (llama.cpp, vLLM) and where it does not; the path contains U+202E |
 | 7 | CLI, container | Text from logs and replies shows no key and stays useful | Basalt, one test: a reply without `choices`, then an engine that ends while loading | AC-42 (failure) | A key without `sk-`, an earlier generated key, and a key across the position where the reply is shortened; the reason for the failure is still shown |
 | 8 | CLI, container | Gateway, engine and `risu key` use the same trimmed value; an unusable file changes nothing | llama.cpp, vLLM and Basalt for the trimmed value; llama.cpp and Basalt for the unusable file | D5; AC-42; AC-43 | A key of digits with CRLF, blanks and an empty first line around it: `restart` succeeds and leaves the file as it is; Gateway and engine port answer 200 to the trimmed value and 401 without a key, to a wrong key and to the value before the change; vLLM's engine port refuses the API Key. Every file under `/workspace` that contains the key is an expected one, owned by root, mode 600; after `stop` the engine's copy is gone. Unusable file (two lines, another character, a folder, a read error): `verify`, `restart` and `switch` exit 1 with one message that names the key file, without a chat request or a download; process ids, key file, saved settings and Gateway configuration unchanged; services still accept the key they started with. In llama.cpp, `deploy` with equal settings leaves the engine's process alone while the key is the same, and brings the services to the new key when the file was changed. A new key for an existing Basalt Deployment without a key file is announced |
 
@@ -133,8 +134,9 @@ decision 1 (a dot, for example) worked in v0.1.0. Now `risu key`, `verify`, `dep
 
 Limits of hiding keys in messages:
 
-- Hidden are the present API Key and every key of the form RISU generates (`sk-` and 40 more characters), where they stand
-  whole. An earlier key that was written by hand cannot be known.
+- Hidden are the present API Key and every key of the form RISU generates, where they stand whole: `sk-` and at least 32
+  more characters in the script for llama.cpp and vLLM (the shortest internal key it accepts), at least 40 in the one for
+  Basalt. An earlier key that was written by hand cannot be known.
 - A very short key hides the same letters everywhere, which makes messages hard to read.
 
 Known gaps:
@@ -150,6 +152,8 @@ Known gaps:
   settings does not notice a changed key file there; `risu restart` does.
 - Output of third-party installers and tools is cleaned of control characters but not searched for keys. They are not
   given one, except `curl`, which makes the requests of `verify` (T-0003).
+- The paths of programs that `preflight` shows are not searched for keys.
+- The last answer that `verify` stores on the Remote Host, readable by root only as in v0.1.0, is not searched for keys.
 - Nginx and the class roster cannot be reached through the CLI.
 - How the real engines read the file is taken from their pinned sources; no real engine was run.
 - Until T-0020, `risu key` names `risu restart` for a file that `restart` cannot repair yet.
@@ -241,3 +245,18 @@ all commands but `key` contained no key, no internal key and no control characte
 key file was unchanged.
 
 Not covered: real engines, a real GPU host, macOS and Linux as the Operator's computer.
+
+### 2026-12-23 — first final gate and committee
+
+`uv run pytest --cov=risu --cov-report=term-missing` on 020c0b1da89803a748696a249b5b807778c15d24, released by the master:
+exit status 0, 210 passed in 13 min 8 s, coverage 92%. The committee of three models reviewed the same commit; two agreed,
+one agreed with changes. Because the changes below touch product code, the gate runs again. Decided by the master under
+the user's advance acceptance of 2026-12-22:
+
+| Point | Decision |
+|---|---|
+| Shortest key that the script for llama.cpp and vLLM hides by its form | 32 characters after `sk-` again, as in v0.1.0. Test in row 6 (vLLM), first seen to fail |
+| The Basalt script reads the key file by the same ASCII definition whatever the language settings of the host | Fixed. Checked once, only the comparison itself: Bash 5.0 (`ubuntu:20.04`) and 5.2 (`ubuntu:24.04`) with `en_US.UTF-8` |
+| A missing or empty key file of Basalt, in the part for the user | Added |
+| Paths shown by `preflight`; the stored answer of `verify` | Not changed, known gaps: the first needs a key written into a folder name, the second is as in v0.1.0 with the permissions of the key file |
+| Order of joining lines and cleaning in a single value of the CLI | Not changed: at most less text is shown, no control character stays |

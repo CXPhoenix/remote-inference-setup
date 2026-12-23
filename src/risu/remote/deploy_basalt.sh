@@ -68,7 +68,7 @@ fail() { say "[ERROR] $*"; exit 1; }
 # load_key：讀一次 Key 檔，結果放進 KEY_STATE（usable、absent、unusable、unreadable）與 API_KEY。
 # 可用：一般檔案，內容是一段英文字母、數字、- 或 _，前後只能有空白、tab、CR 或 LF。absent 是不存在或空的檔案。
 load_key() {
-  local content pattern=$'^[ \t\r\n]*([A-Za-z0-9_-]+)[ \t\r\n]*$'
+  local LC_ALL=C content pattern=$'^[ \t\r\n]*([A-Za-z0-9_-]+)[ \t\r\n]*$'
   API_KEY=''
   [[ -e "$KEY" ]] || { KEY_STATE=absent; return 0; }
   [[ -f "$KEY" ]] || { KEY_STATE=unusable; return 0; }

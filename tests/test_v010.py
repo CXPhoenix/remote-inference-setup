@@ -114,6 +114,11 @@ def test_the_commands_work_on_a_v010_deployment_without_showing_its_key(
 
     follow_the_key_hint(run("deploy", "--engine", engine, "--model-path", f"/models/{model}"), "--engine", engine)
 
+    if engine == "vllm":
+        # 腳本接受的最短內部金鑰；restart 之後的服務使用它，訊息同樣不顯示它。
+        secrets[1] = "sk-Zq3Vb7Nw9Xc2Lm5Kj8Hg4Fd6Sa1Pt0Yr"
+        backend_key = f"/workspace/{app}/secrets/vllm-backend.key"
+        in_host(container, "sh", "-c", 'cat > "$1"', "sh", backend_key, input=f"{secrets[1]}\n".encode())
     follow_the_key_hint(run("restart"))
     assert gateway_status(container, "/v1/models", key) == "200"
 
