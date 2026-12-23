@@ -6,7 +6,7 @@
 #   check<TAB><id><TAB><pass|fail><TAB><detail>
 
 report() {
-    printf 'check\t%s\t%s\t%s\n' "$1" "$2" "$3"
+    printf 'check\t%s\t%s\t%s\n' "$1" "$2" "${3//[$'\t\r\n']/ }"
 }
 
 printf 'RISU-PREFLIGHT 1\n'
@@ -37,7 +37,7 @@ if ! command -v nvidia-smi >/dev/null 2>&1; then
     report gpu fail 'nvidia-smi not found'
 elif gpus=$(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader </dev/null 2>/dev/null) && [[ -n $gpus ]]; then
     first_gpu=${gpus%%$'\n'*}
-    report gpu pass "${first_gpu//$'\t'/ }"
+    report gpu pass "$first_gpu"
 else
     report gpu fail 'nvidia-smi lists no GPU'
 fi
