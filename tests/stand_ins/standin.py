@@ -72,6 +72,9 @@ def serve(engine, host, port, alias, keys, needs_key, pages):
             delay = behaviour("reply-delay") or (stream and behaviour("stream-delay"))
             if delay:
                 time.sleep(float(delay))
+            text = behaviour("reply-text")
+            if text is not None:
+                return self.send(200, text.encode(), "text/plain; charset=utf-8")
             if stream:
                 chunk = {"model": alias, "choices": [{"delta": {"content": "OK"}}]}
                 events = f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n"

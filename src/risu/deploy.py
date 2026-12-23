@@ -1,10 +1,11 @@
 """Deployment 的操作：把隨套件發行的部署腳本送到 Remote Host 執行。"""
 
+import re
 import shlex
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from risu.preflight import ENV_PRELUDE, remote_script
+from risu.preflight import ENV_PRELUDE, ProtocolError, remote_script
 from risu.transport import DROP_HUB_TOKENS, CommandResult, OutputCallback, Transport
 
 ENGINES = ("llama.cpp", "vllm", "basalt")
@@ -105,6 +106,8 @@ def model_settings(
     return settings
 
 
+_NOT_DEPLOYED = "echo '尚未完成首次部署。請先執行 risu deploy。' >&2; exit 1"
+
 # 沒有指定引擎時，由 Remote Host 上哪一種 Deployment 存在來決定。
 _DETECT = f"""
 classic={shlex.quote(_CLASSIC.state_file)}; basalt={shlex.quote(_BASALT.state_file)}
@@ -112,9 +115,21 @@ if [[ -s $classic && -s $basalt ]]; then
     echo '這台主機同時有兩種部署，請加上 --engine 指定要操作哪一個。' >&2; exit 2
 elif [[ -s $basalt ]]; then stack=basalt
 elif [[ -s $classic ]]; then stack=classic
-else echo '尚未完成首次部署。請先執行 risu deploy。' >&2; exit 1
+else {_NOT_DEPLOYED}
 fi
 """
+
+
+# 傳回 Key 檔的內容；不是一般檔案（不存在、指向不存在的 link、資料夾、FIFO）時不開啟它。
+# 回應是 header、路徑、內容；header 之前可能有 login shell 印出的文字。
+_KEY_HEADER = "RISU-KEY 1"
+_READ_KEY = f"""
+printf '{_KEY_HEADER}\\n%s\\n' "$key"
+if [[ ! -f $key ]]; then exit 3; fi
+cat -- "$key" 2>/dev/null || exit 4
+"""
+# 可用的 Key 檔內容。字元逐一列出範圍，只含 ASCII。
+_USABLE_KEY = re.compile(r"[ \t\r\n]*([A-Za-z0-9_-]+)[ \t\r\n]*")
 
 
 def run_action(
@@ -151,23 +166,48 @@ def run_action(
     )
 
 
+class KeyFileError(Exception):
+    """Key 檔讀不出可用的 API Key。訊息只有它在 Remote Host 上的路徑，不含內容。
+
+    unreadable 為 True 表示讀取失敗；False 表示檔案不存在或內容不能用。
+    """
+
+    def __init__(self, path: str, *, unreadable: bool = False) -> None:
+        super().__init__(path)
+        self.path = path
+        self.unreadable = unreadable
+
+
 def read_key(transport: Transport, engine: str | None = None) -> CommandResult:
-    """讀出 Deployment 的 API Key；它保存在 Remote Host，不在 Operator 的電腦。"""
+    """讀出 Deployment 的 API Key；它保存在 Remote Host，不在 Operator 的電腦。
+
+    成功時 stdout 只有去掉前後空白的 Key 與一個換行。Key 檔不能用或讀不到時丟出 KeyFileError。
+    """
     if engine:
-        choose = f"key={shlex.quote(_stack(engine).key_file)}"
+        stack = _stack(engine)
+        choose = (
+            f"if [[ ! -s {shlex.quote(stack.state_file)} ]]; then {_NOT_DEPLOYED}; fi\n"
+            f"key={shlex.quote(stack.key_file)}"
+        )
     else:
         choose = (
             _DETECT
             + f"if [[ $stack == basalt ]]; then key={shlex.quote(_BASALT.key_file)}; "
             + f"else key={shlex.quote(_CLASSIC.key_file)}; fi"
         )
-    script = (
-        f"{DROP_HUB_TOKENS}\n"
-        f"{choose}\n"
-        'if [[ -s $key ]]; then cat "$key"; '
-        "else echo '尚未部署：找不到 API Key。' >&2; exit 1; fi\n"
-    )
-    return transport.run_script(script)
+    result = transport.run_script(f"{DROP_HUB_TOKENS}\n{choose}\n{_READ_KEY}")
+    if result.exit_status not in (0, 3, 4):
+        return result
+    _, header, answer = result.stdout.partition(f"{_KEY_HEADER}\n")
+    if not header:
+        raise ProtocolError("讀取 API Key 的回應中找不到 header")
+    path, _, content = answer.partition("\n")
+    if result.exit_status != 0:
+        raise KeyFileError(path, unreadable=result.exit_status == 4)
+    usable = _USABLE_KEY.fullmatch(content)
+    if usable is None:
+        raise KeyFileError(path)
+    return replace(result, stdout=usable[1] + "\n")
 
 
 def run_prepare(

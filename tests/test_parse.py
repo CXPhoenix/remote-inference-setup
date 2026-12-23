@@ -57,11 +57,13 @@ def test_unknown_status_value_is_a_protocol_error():
     stdout = (
         "RISU-PREFLIGHT 1\n"
         "check\tos\tpass\tLinux\n"
-        "check\tarch\tskipped\tx86_64\n"
+        "check\tarch\t\x1b[31mskipped\x1b[0m\tx86_64\n"
     )
 
-    with pytest.raises(ProtocolError):
+    with pytest.raises(ProtocolError) as raised:
         parse_report(stdout)
+
+    assert str(raised.value) == "未知的檢查狀態：skipped"
 
 
 def test_noise_before_header_and_between_checks_is_ignored():
@@ -85,15 +87,17 @@ def test_noise_before_header_and_between_checks_is_ignored():
 
 
 @pytest.mark.parametrize(
-    "line",
+    "line, shown",
     [
-        "check\tos\tpass\n",
-        "check\tos\tpass\tLinux\textra\n",
+        ("check\tos\t\x1b[31mpass\x1b[0m\n", "check os pass"),
+        ("check\tos\tpass\tLinux\textra\n", "check os pass Linux extra"),
     ],
 )
-def test_wrong_field_count_is_a_protocol_error(line):
-    with pytest.raises(ProtocolError):
+def test_wrong_field_count_is_a_protocol_error(line, shown):
+    with pytest.raises(ProtocolError) as raised:
         parse_report("RISU-PREFLIGHT 1\n" + line)
+
+    assert str(raised.value) == f"檢查結果的欄位數錯誤：{shown}"
 
 
 def test_header_without_any_check_is_a_protocol_error():

@@ -1,8 +1,8 @@
-# RISU - Remote Inference Setup
+# RISU - Remote Inference Serving Utility
 
 ![RISU：松鼠用筆電操作，尾巴化為發光的網路線，接上遠端的伺服器機櫃。](docs/assets/banner.jpg)
 
-[![License: MIT](https://img.shields.io/github/license/CXPhoenix/remote-inference-setup)](LICENSE)
+[![License: MIT](https://img.shields.io/github/license/CXPhoenix/risu-llm)](LICENSE)
 [![Status: planning](https://img.shields.io/badge/status-v0.1.0-blue)](AGENTS.md#project-charter)
 [![Python 3.14+](https://img.shields.io/badge/Python-3.14%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![uv](https://img.shields.io/badge/managed_with-uv-DE5FE9?logo=uv&logoColor=white)](https://docs.astral.sh/uv/)
@@ -27,7 +27,7 @@ v0.1.0 只有 CLI。遠端主機需要 Linux x86_64、NVIDIA GPU 與 root 權限
 ssh -p 連接埠 root@主機
 
 # 1. 安裝
-uv tool install git+https://github.com/CXPhoenix/remote-inference-setup
+uv tool install git+https://github.com/CXPhoenix/risu-llm
 
 # 2. 檢查主機是否符合條件（不會改動主機）；其他引擎加 --engine vllm 或 --engine basalt
 risu preflight <host>
@@ -58,13 +58,13 @@ risu deploy <host> --engine basalt --model-path /vault/models/your-model.basalt 
 risu deploy <host> --engine basalt --repo jesdga/Qwen4-35B-A3B-Basalt --file Qwen4-35B-A3B-NVFP4.basalt --name my-model
 ```
 
-部署成功時，輸出的最後一行是 API Key。開著 tunnel 時，Base URL 是 `http://127.0.0.1:18081/v1`，模型名稱是 `--name` 給的值（預設 `class-llm`）。
+`deploy`、`switch` 與 `restart` 不顯示 API Key；完成時會給出取得它的 `risu key` 指令。開著 tunnel 時，Base URL 是 `http://127.0.0.1:18081/v1`，模型名稱是 `--name` 給的值（預設 `class-llm`）。
 
 | 指令 | 作用 |
 |---|---|
 | `risu status <host>` | 顯示服務狀態 |
 | `risu verify <host>` | 在遠端主機上用 API Key 實際送一次請求 |
-| `risu key <host>` | 再次顯示 API Key |
+| `risu key <host>` | 顯示 API Key（只有這個指令會印出它） |
 | `risu switch <host> --model-path …` | 更換模型（換引擎時加 `--engine`） |
 | `risu restart <host>`／`risu stop <host>` | 重新啟動／停止服務（模型、設定與金鑰都保留） |
 

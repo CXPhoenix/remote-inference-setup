@@ -68,6 +68,36 @@ behind that call, and the condition that should bring it back. Terms follow
   fourth epic, after a single GB10 machine.
 - **Revisit when:** a single GB10 machine works end to end.
 
+## Guided first SSH setup
+
+- **Question:** Should RISU guide the first connection itself: create an SSH key, show the public key to
+  place on the Remote Host, and let the Operator confirm the host key fingerprint, so that no separate SSH
+  tools are needed? Should it also accept a password for that first login?
+- **Why deferred:** The user asked on 2026-12-23 to keep it for a later epic. It is outside the epic on
+  trustworthy deployment results, and an Operator can do each step today with the OpenSSH tools.
+- **Evidence:** v0.1.0 logs in with SSH keys only and refuses a Remote Host whose host key is not in
+  `known_hosts`, with a hint to connect once with `ssh`.
+- **Constraints:** Host key verification stays mandatory: the Operator compares the fingerprint, RISU never
+  accepts it silently. The Charter forbids storing SSH passwords.
+- **Revisit when:** the epic on trusted hosts and downloads starts, or an Operator who does not know SSH has
+  to use RISU.
+
+## Package name on PyPI
+
+- **Decided by the user on 2026-12-23:** the package becomes `risu-llm`. The command stays `risu`; the package
+  also installs `risu-llm` as a second name for the same command, so that `uvx risu-llm …` works without
+  `--from`. Documentation and messages name only `risu`.
+- **Why not done yet:** Publishing on PyPI is outside the epic on trustworthy deployment results, and the
+  rename would touch files that its tickets are changing.
+- **Evidence:** `risu` on PyPI belongs to an unrelated tool for checking Linux systems, last released in
+  2024. PyPI removes projects without any function, so a real package was published.
+- **Done on 2026-12-23, on the user's order:** the GitHub repository was renamed to `CXPhoenix/risu-llm`, and
+  the user published `risu-llm` 0.1.0 on PyPI to secure the name. It is the public v0.1.0 code under the new
+  package name with both commands; it was built outside this repository, whose package is still called
+  `remote-inference-setup`.
+- **Still open:** whether the unrelated tool also installs a command called `risu`.
+- **Revisit when:** the next release on PyPI is prepared. The rename in this repository has to land before it.
+
 ## Local execution without SSH
 
 - **Question:** Should RISU deploy onto the computer it runs on, through a second Transport?

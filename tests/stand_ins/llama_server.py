@@ -21,8 +21,9 @@ else:
     model, alias = option(args, "--model"), option(args, "--alias")
     if not os.path.isfile(model):
         sys.exit(f"model not found: {model}")
-    with open(option(args, "--api-key-file")) as file:
-        keys = file.read().split()
+    # llama.cpp b12864 common/arg.cpp：逐行讀取，只以 LF 分行，略過空行與 # 開頭的行，不修剪空白。
+    with open(option(args, "--api-key-file"), newline="") as file:
+        keys = [line for line in file.read().split("\n") if line and not line.startswith("#")]
     listed = {"object": "list", "data": [{"id": alias, "object": "model"}]}
     pages = {
         "/health": {"status": "ok"},

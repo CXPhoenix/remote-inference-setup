@@ -2,13 +2,13 @@
 
 import argparse
 import os
-import re
 import shlex
 import sys
 from importlib.metadata import PackageNotFoundError, version
 
 from risu import deploy
 from risu.preflight import ProtocolError, run_preflight
+from risu.terminal import TextCleaner, clean_text, clean_value
 from risu.transport import (
     AuthError,
     ConnectError,
@@ -132,14 +132,6 @@ def _transport(args: argparse.Namespace) -> SshTransport:
     )
 
 
-# Remote Host 的輸出不可信：拿掉控制字元（含 ESC），它就無法改寫終端機畫面或剪貼簿。
-_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
-
-
-def _clean(text: str) -> str:
-    return _CONTROL.sub("", text)
-
-
 def _host_words(args: argparse.Namespace) -> str:
     """把這次用的連線參數還原成可以直接貼上的文字。"""
     words = [args.host]
@@ -149,17 +141,24 @@ def _host_words(args: argparse.Namespace) -> str:
     return shlex.join(words)
 
 
+def _command(args: argparse.Namespace, name: str) -> str:
+    """可以直接貼上的 risu 指令：同一組連線參數，args.engine 有值才帶上 --engine。"""
+    engine = f" --engine {args.engine}" if args.engine else ""
+    return f"risu {name} {_host_words(args)}{engine}"
+
+
 class _Stream:
     """即時轉印遠端輸出，並記住是否出現過腳本向終端機發問的錯誤。"""
 
     def __init__(self) -> None:
         self.asked_terminal = False
+        self._cleaners = {"stdout": TextCleaner(), "stderr": TextCleaner()}
 
     def __call__(self, name: str, text: str) -> None:
         if "/dev/tty" in text:
             self.asked_terminal = True
         target = sys.stderr if name == "stderr" else sys.stdout
-        target.write(_clean(text))
+        target.write(self._cleaners[name].clean(text))
         target.flush()
 
 
@@ -175,7 +174,7 @@ def _preflight(args: argparse.Namespace) -> int:
             raise ProtocolError(f"遠端腳本沒有回報 {check_id}")
         passed = passed and check.passed
         marker = "通過" if check.passed else "未通過"
-        print(f"[{marker}] {check.id}（{label}）：{_clean(check.detail)}")
+        print(f"[{marker}] {check.id}（{label}）：{clean_value(check.detail)}")
     if passed:
         print(f"這台主機符合以 {args.engine} 部署的條件。")
         return EXIT_OK
@@ -213,7 +212,7 @@ def _deploy(args: argparse.Namespace) -> int:
             )
         return EXIT_FAILED
     print(
-        "\n完成。上面最後一行是 API Key，之後可用 risu key 再次顯示。"
+        f"\n完成。要顯示 API Key：{_command(args, 'key')}"
         f"\n在自己的電腦使用：risu tunnel {_host_words(args)}"
         "\nBase URL 為 http://127.0.0.1:18081/v1"
     )
@@ -231,14 +230,28 @@ def _prepare(args: argparse.Namespace) -> int:
 
 def _action(args: argparse.Namespace) -> int:
     result = deploy.run_action(_transport(args), args.command, None, _Stream(), args.engine)
-    return EXIT_OK if result.exit_status == 0 else EXIT_FAILED
+    if result.exit_status != 0:
+        return EXIT_FAILED
+    if args.command == "restart":
+        print(f"\n要顯示 API Key：{_command(args, 'key')}")
+    return EXIT_OK
 
 
 def _key(args: argparse.Namespace) -> int:
-    result = deploy.read_key(_transport(args), args.engine)
-    sys.stdout.write(_clean(result.stdout))
-    sys.stderr.write(_clean(result.stderr))
-    return EXIT_OK if result.exit_status == 0 else EXIT_FAILED
+    try:
+        result = deploy.read_key(_transport(args), args.engine)
+    except deploy.KeyFileError as error:
+        path = clean_value(error.path)
+        if error.unreadable:
+            print(f"讀不到 API Key 檔：{path}", file=sys.stderr)
+        else:
+            print(f"API Key 檔不存在或內容不能用：{path}\n執行：{_command(args, 'restart')}", file=sys.stderr)
+        return EXIT_FAILED
+    sys.stderr.write(clean_text(result.stderr))
+    if result.exit_status != 0:
+        return EXIT_FAILED
+    sys.stdout.write(clean_text(result.stdout))
+    return EXIT_OK
 
 
 def _tunnel(args: argparse.Namespace) -> int:
@@ -276,32 +289,32 @@ def main(argv: list[str] | None = None) -> int:
         return _HANDLERS[args.command](args)
     except HostKeyError as error:
         print(
-            f"host key 無法驗證：{_clean(str(error))}\n"
+            f"host key 無法驗證：{clean_value(str(error))}\n"
             "請先用 ssh 連線一次（有連接埠時是 ssh -p 連接埠 使用者@主機）並確認主機指紋，再重新執行。",
             file=sys.stderr,
         )
     except AuthError as error:
         print(
-            f"認證失敗：遠端主機不接受這組登入憑證（{_clean(str(error))}）\n"
+            f"認證失敗：遠端主機不接受這組登入憑證（{clean_value(str(error))}）\n"
             "RISU 只用 SSH 金鑰登入；有密碼保護的金鑰請先加入 ssh-agent。",
             file=sys.stderr,
         )
     except LocalSetupError as error:
         print(
-            f"本機 SSH 設定無法使用：{_clean(str(error))}\n"
+            f"本機 SSH 設定無法使用：{clean_value(str(error))}\n"
             "若私鑰有密碼保護，請先用 ssh-add 加入 ssh-agent，並拿掉 --identity。",
             file=sys.stderr,
         )
     except UploadError as error:
         print(
-            f"無法把部署腳本寫到遠端主機（{_clean(str(error))}）\n"
+            f"無法把部署腳本寫到遠端主機（{clean_value(str(error))}）\n"
             "請確認以 root 登入，而且 /workspace 可以寫入。",
             file=sys.stderr,
         )
     except ConnectError as error:
-        print(f"連線失敗：無法連到遠端主機（{_clean(str(error))}）", file=sys.stderr)
+        print(f"連線失敗：無法連到遠端主機（{clean_value(str(error))}）", file=sys.stderr)
     except ProtocolError as error:
-        print(f"輸出格式錯誤：遠端腳本的輸出無法解讀（{error}）", file=sys.stderr)
+        print(f"輸出格式錯誤：遠端腳本的輸出無法解讀（{clean_text(str(error))}）", file=sys.stderr)
     except KeyboardInterrupt:
         print("\n已中斷。遠端的工作可能仍在進行；重新執行相同指令會接續。", file=sys.stderr)
     return EXIT_UNAVAILABLE

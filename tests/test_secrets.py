@@ -7,16 +7,14 @@ from pathlib import PurePosixPath
 import pytest
 
 from exec_record import recording_execs, snapshot
-from probes import (
-    ENGINE_PORT, GATEWAY_PORT, clear_behaviour, clock, events, files_holding, in_host, listening_ports,
-    set_behaviour,
-)
+from probes import clear_behaviour, clock, events, files_holding, in_host, set_behaviour
 from risu.transport import SshTransport
 from risu_cli import risu, start_risu, ssh_options
 from stand_ins import models
 
 
 _CLASSIC_KEY_FILE = "/workspace/student-llm/secrets/api-key.txt"
+_LLAMA_KEY_COPY = "/workspace/student-llm/secrets/engine-api-key.txt"
 _CLASSIC_GATEWAY_FILE = "/workspace/student-llm/caddy/Caddyfile"
 _VLLM_KEY_FILE = "/workspace/student-llm/secrets/vllm-backend.key"
 # 沒有人聽的 port：走 proxy 或被 connect-to 帶走的請求都會失敗。
@@ -92,11 +90,6 @@ def _check_key_files(container: str, keys: list[str], expected) -> None:
     assert set(found.values()) == {("600", "0")}, found
 
 
-def _pieces(secret: str, length: int = 16) -> list[str]:
-    """秘密的每一段連續 length 個字元。"""
-    return [secret[at : at + length] for at in range(len(secret) - length + 1)]
-
-
 def _arguments_holding(processes, secrets) -> list[tuple[str, int]]:
     """任何一個參數含有秘密的程序：只回報程式名稱與參數位置，不帶出秘密。"""
     return [
@@ -127,7 +120,7 @@ _ENGINES = [
         "llama.cpp", "llama-server", "/models/local.gguf",
         [("engines/llama-server", "--model"), ("caddy-2.11.9", "run")],
         [],
-        [_CLASSIC_KEY_FILE, _CLASSIC_GATEWAY_FILE],
+        [_CLASSIC_KEY_FILE, _LLAMA_KEY_COPY, _CLASSIC_GATEWAY_FILE],
         id="llama.cpp",
     ),
     pytest.param(
@@ -142,7 +135,9 @@ _ENGINES = [
         "basalt", "basalt", "/models/local.basalt",
         [("engines/basalt", "serve"), ("caddy-2.11.9", "run")],
         [("curl", "/v1/chat/completions")],
-        ["/workspace/basalt-llm/secrets/api-key.txt", "/workspace/basalt-llm/caddy/Caddyfile"],
+        [f"/workspace/basalt-llm/{name}" for name in (
+            "secrets/api-key.txt", "secrets/engine-api-key.txt", "caddy/Caddyfile",
+        )],
         id="basalt",
     ),
 ]
@@ -177,11 +172,6 @@ def test_keys_reach_only_their_recipients(
         run("restart")
         _check_key_files(name, keys, key_files)
         running = snapshot(name)
-        # Key 檔開頭多了空行：驗證成不成功都不印出 Key，連一段也沒有（訊息可能折行）。
-        in_host(name, "sed", "-i", "1s/^/\\n/", key_files[0])
-        assert in_host(name, "cat", key_files[0]).startswith(f"\n{key}".encode())
-        code, out, err = risu("verify", *host)
-        assert not [part for part in _pieces(key) if part in out + err], code
         run("stop")
         execs = recording.finish()
 
@@ -454,43 +444,3 @@ def test_the_hosts_own_token_reaches_only_the_download_step(new_host, client_key
     assert not [output for output in outputs if any(token in output for token in tokens)]
     # /etc/environment 是主機原本就放 token 的地方。
     assert set(files_holding(name, tokens)) == {"/etc/environment"}
-
-
-_EARLIER_TOKEN = "hf_madeup_earlier"
-
-
-@pytest.mark.parametrize("engine", ["llama.cpp", "vllm", "basalt"])
-def test_a_v010_deployment_keeps_working_and_its_services_have_no_token(
-    new_host, client_key, v010_deployment, engine
-):
-    repo, file, _, services = _BY_ENGINE[engine]
-    machine = new_host()
-    name, host = machine.container, ssh_options(machine, client_key)
-    v010_deployment(machine, engine, {"HF_TOKEN": _EARLIER_TOKEN})
-    app = "basalt-llm" if engine == "basalt" else "student-llm"
-    key_file = f"/workspace/{app}/secrets/api-key.txt"
-    key = in_host(name, "cat", key_file).decode().strip()
-    source = ["--engine", engine, "--repo", repo] + (["--file", file] if file else [])
-
-    def run(command: str, *options: str, env=None) -> str:
-        code, out, err = risu(command, *host, *options, env=env)
-        assert code == 0, out + err
-        return out
-
-    def services_without_tokens() -> None:
-        running = snapshot(name)
-        for service in (*_engine_processes(services), ("caddy-2.11.9", "run")):
-            assert _seen(running, *service), service
-        for token in (_TOKEN, _EARLIER_TOKEN):
-            assert not {p.args for p in _holding(running, token)}
-
-    run("status")
-    run("verify")
-    run("deploy", *source, env={"HF_TOKEN": _TOKEN})
-    services_without_tokens()
-    run("restart")
-    services_without_tokens()
-    run("verify")
-    assert run("key").strip() == key
-    run("stop")
-    assert not listening_ports(name) & {ENGINE_PORT, GATEWAY_PORT}

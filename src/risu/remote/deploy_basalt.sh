@@ -10,18 +10,18 @@
 #   RISU_*_SECONDS（時間限制，見下方）；診斷用的 limits 動作只印出這些秒數
 # Gateway 是 Caddy：它完整比對 Bearer Key、限制方法與路徑，再轉給只綁 loopback 的 Basalt。
 # v0.1.0 只支援 x86_64。
-# 成功的 deploy／switch，stdout 的最後一行就是 API Key。
 set +x
 set -Eeuo pipefail
 umask 077
-# token 只給模型下載步驟；這四個變數都只留在這支腳本裡，不交給它啟動的程序。
-export -n HF_TOKEN HUGGING_FACE_HUB_TOKEN HUB_TOKEN reply
+# API Key、token 與引擎的回應只留在這支腳本裡，不經環境變數交給它啟動的程式。
+export -n API_KEY HF_TOKEN HUGGING_FACE_HUB_TOKEN HUB_TOKEN reply
 
 ACTION="${1:-deploy}"
 APP=/workspace/basalt-llm
 CONFIG="$APP/basalt_config.json"
 SAVED="$APP/risu.env"
 KEY="$APP/secrets/api-key.txt"
+ENGINE_KEY="$APP/secrets/engine-api-key.txt"   # Basalt 讀的副本：去掉頭尾空白的 Key，每次啟動重寫，stop 移除
 PIDFILE="$APP/run/basalt.pid"
 LOG="$APP/logs/basalt.log"
 CADDYFILE="$APP/caddy/Caddyfile"
@@ -51,8 +51,44 @@ CUDART_SHA256=c8bac87371713312b3eef65b616c87356c718bbb218e8287b220d942b5c91782
 CADDY_VERSION=2.11.9
 CADDY_SHA256_AMD64=5b8cb7faf8726a2028ad96a66e54e6e81e8f361bc6175e5d22bbd997cc5177fb
 
-say() { printf '%s\n' "$*" >&2; }
-fail() { printf '[ERROR] %s\n' "$*" >&2; exit 1; }
+API_KEY=''
+HUB_TOKEN=''
+# 把 API Key、token 與 RISU 產生的 Key 格式換成 [REDACTED]；控制字元由 CLI 清理。
+hide_keys() {
+  local line
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -z "$API_KEY" ]] || line="${line//"$API_KEY"/[REDACTED]}"
+    [[ -z "$HUB_TOKEN" ]] || line="${line//"$HUB_TOKEN"/[REDACTED]}"
+    printf '%s\n' "$line"
+  done | LC_ALL=C sed -E 's/sk-[A-Za-z0-9_-]{40,}/[REDACTED]/g'
+}
+# 一則含有外部值的訊息：併成一行，遮蔽 Key。要縮短的話，在這之後。
+shown() { local text="$*"; printf '%s\n' "${text//[$'\t\r\n']/ }" | hide_keys; }
+say() { shown "$*" >&2; }
+fail() { say "[ERROR] $*"; exit 1; }
+
+# load_key：讀一次 Key 檔，結果放進 KEY_STATE（usable、absent、unusable、unreadable）與 API_KEY。
+# 可用：一般檔案，內容是一段英文字母、數字、- 或 _，前後只能有空白、tab、CR 或 LF。absent 是不存在或空的檔案。
+load_key() {
+  local LC_ALL=C content pattern=$'^[ \t\r\n]*([A-Za-z0-9_-]+)[ \t\r\n]*$'
+  API_KEY=''
+  [[ -e "$KEY" ]] || { KEY_STATE=absent; return 0; }
+  [[ -f "$KEY" ]] || { KEY_STATE=unusable; return 0; }
+  # 變數放不下 NUL，先換成不合法的字元；結尾的 x 讓命令替換留住換行。
+  content="$({ cat -- "$KEY" | tr '\000' '!'; } 2>/dev/null && printf x)" || { KEY_STATE=unreadable; return 0; }
+  content="${content%x}"
+  [[ -n "$content" ]] || { KEY_STATE=absent; return 0; }
+  KEY_STATE=unusable
+  if [[ "$content" =~ $pattern ]]; then KEY_STATE=usable; API_KEY="${BASH_REMATCH[1]}"; fi
+}
+
+# 不能用或讀不到的 Key 檔：在下載與更動服務之前就停下，檔案留在原處。
+require_key() {
+  case "$KEY_STATE" in
+    unusable) fail "API Key 檔的內容不能用：$KEY。它必須是一行英文字母、數字、- 或 _。Key 檔與服務都沒有變動。" ;;
+    unreadable) fail "讀不到 API Key 檔：$KEY。Key 檔與服務都沒有變動。" ;;
+  esac
+}
 
 case "$ACTION" in
   deploy|switch|status|verify|restart|stop|limits) [[ $# -le 1 ]] || fail '此動作不接受額外參數。' ;;
@@ -75,6 +111,7 @@ fi
 [[ "$(uname -m)" == x86_64 ]] || fail 'RISU v0.1.0 僅支援 x86_64。'
 PLATFORM=linux-x64; SHA="$BASALT_SHA256_AMD64"
 command -v curl >/dev/null || fail '找不到 curl，請先安裝。'
+load_key
 
 if [[ "$ACTION" != deploy && ! -s "$SAVED" ]]; then
   fail '尚未完成首次部署。請先執行 deploy。'
@@ -159,6 +196,9 @@ loopback_curl() { curl -q --noproxy '*' "$@"; }
 # 直接問 loopback 上的 Basalt，不經 Gateway（Gateway 不轉送 /health）。/health 不需要 Key。
 health() { loopback_curl -fsS --max-time 5 "http://127.0.0.1:$1/health" 2>/dev/null; }
 
+# show_log <記錄檔> <啟動前的大小> <行數>：只摘錄這次啟動寫下的最後幾行。
+show_log() { tail -c "+$(($2 + 1))" "$1" | tail -n "$3" | hide_keys >&2 || true; }
+
 if [[ "$ACTION" == status ]]; then
   if running_pid "$PIDFILE" basalt; then say "basalt: running PID $RUNNING_PID"; else say 'basalt: stopped'; fi
   if running_pid "$CADDY_PIDFILE" caddy; then say "caddy: running PID $RUNNING_PID"; else say 'caddy: stopped'; fi
@@ -169,6 +209,7 @@ if [[ "$ACTION" == status ]]; then
 fi
 if [[ "$ACTION" == stop ]]; then
   stop_server
+  rm -f "$ENGINE_KEY"
   say '本腳本管理的服務已停止；模型、設定與金鑰均保留。'
   exit 0
 fi
@@ -177,12 +218,13 @@ verify() {
   local port="$1" name="$2" body reply
   body="{\"model\":\"$name\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the word ready.\"}],\"max_tokens\":32,\"reasoning_effort\":\"none\"}"
   # Key 由管線交給 curl：不進參數，也不用 here-string（舊版 Bash 會為它寫暫存檔）。
-  # -fsS 要在 -K 之前，curl 讀設定時才不出聲。
-  reply="$(printf 'header = "Authorization: Bearer %s"\n' "$(cat "$KEY")" \
+  reply="$(printf 'header = "Authorization: Bearer %s"\n' "$API_KEY" \
     | loopback_curl -fsS -K - --max-time "$REPLY_LIMIT" "http://127.0.0.1:$port/v1/chat/completions" \
       -H 'Content-Type: application/json' -d "$body")" \
     || fail '驗證失敗：/v1/chat/completions 沒有成功回應。請看 '"$LOG"
-  [[ "$reply" == *'"choices"'* ]] || fail "驗證失敗：回應不含 choices：${reply:0:300}"
+  if [[ "$reply" != *'"choices"'* ]]; then
+    reply="$(shown "$reply")"; fail "驗證失敗：回應不含 choices：${reply:0:300}"
+  fi
   code="$(loopback_curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/v1/models" || true)"
   [[ "$code" == 401 ]] || fail "驗證失敗：未帶 API Key 的請求應得到 401，實際是 $code。"
   say '本機驗證完成：經 Gateway 帶 API Key 的請求成功，未帶 Key 的請求得到 401。'
@@ -191,6 +233,8 @@ verify() {
 if [[ "$ACTION" == verify ]]; then
   running_pid "$PIDFILE" basalt || fail 'basalt 沒有在執行。請先 deploy 或 restart。'
   running_pid "$CADDY_PIDFILE" caddy || fail 'Gateway（caddy）沒有在執行。請先 deploy 或 restart。'
+  require_key
+  [[ "$KEY_STATE" != absent ]] || fail "找不到 API Key 檔：$KEY"
   verify "$S_PORT" "$S_NAME"
   exit 0
 fi
@@ -198,6 +242,7 @@ fi
 # ---------- deploy / switch / restart ----------
 exec 9> "$APP/run/setup.lock"
 command -v flock >/dev/null && { flock -n 9 || fail '另一份部署正在執行。'; }
+require_key
 
 # uv：Basalt 的伺服器環境與模型下載都需要它。
 UV="$(command -v uv || true)"
@@ -311,13 +356,6 @@ HUB_LAUNCHER='import os, sys
 os.environ["HF_TOKEN"] = sys.stdin.read()
 hf = os.path.join(os.path.dirname(sys.executable), "hf")
 os.execv(sys.executable, [sys.executable, hf, *sys.argv[1:]])'
-# 下載工具的輸出直接給 Operator 看，先遮掉 token。
-without_token() {
-  local line
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    printf '%s\n' "${line//"$HUB_TOKEN"/[REDACTED]}"
-  done
-}
 
 # 模型與設定。
 NAME="${MODEL_NAME:-$S_NAME}"; CTX="${CTX_SIZE:-${S_CTX:-8192}}"; PORT="${PUBLIC_PORT:-${S_PORT:-18081}}"
@@ -344,7 +382,7 @@ if [[ "$ACTION" != restart ]]; then
       else
         printf '%s' "$HUB_TOKEN" | "$UV" tool run --from huggingface-hub python -I -c "$HUB_LAUNCHER" \
           download "$MODEL_REPO" "$MODEL_FILE" --revision "${HF_REVISION:-main}" --local-dir "$target" \
-          2>&1 | without_token >&2 || fail '模型下載失敗。'
+          2>&1 | hide_keys >&2 || fail '模型下載失敗。'
       fi
       MODEL="$target/$MODEL_FILE"
       ;;
@@ -360,9 +398,13 @@ fi
   || fail 'PRIVATE_PORT 必須是 1–65535，且不同於 PUBLIC_PORT。'
 [[ "$MODEL" != *'"'* && "$MODEL" != *\\* ]] || fail '模型路徑不可含引號或反斜線。'
 
-if [[ ! -s "$KEY" ]]; then
+# 建立 Key 與寫設定用的是 Key 檔此刻的內容。
+load_key; require_key
+if [[ "$KEY_STATE" == absent ]]; then
   ( set +o pipefail; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' | sed 's/^/sk-risu-/' > "$KEY.tmp" )
   mv -f "$KEY.tmp" "$KEY"
+  load_key
+  [[ ! -s "$SAVED" ]] || say '原本的 API Key 檔不存在或是空的，已建立新的 Key：先前發出的 Key 全部失效。執行 risu key 查看新的 Key。'
 fi
 chmod 600 "$KEY"
 
@@ -372,7 +414,7 @@ printf '{\n  "version": 2,\n  "models": [{ "model": "%s", "alias": "%s", "gpu": 
 mv -f "$CONFIG.tmp" "$CONFIG"
 
 # Caddyfile 與 deploy_student_llama.sh 產生的相同：完整比對 Key、只放行三條 API 路徑。
-# Key 只含 [a-z0-9-]，不含 Caddyfile 的特殊字元。
+# 可用的 Key 只含英文字母、數字、- 與 _，不含 Caddyfile 的特殊字元。
 cat > "$CADDYFILE.tmp" <<CADDYFILE_EOF
 {
     admin off
@@ -392,7 +434,7 @@ cat > "$CADDYFILE.tmp" <<CADDYFILE_EOF
 http://:$PORT {
     bind 0.0.0.0
     @unauthorized {
-        not vars_regexp auth {http.request.header.Authorization} "^Bearer (?:$(cat "$KEY"))\$"
+        not vars_regexp auth {http.request.header.Authorization} "^Bearer (?:$API_KEY)\$"
     }
     @models {
         method GET
@@ -431,20 +473,25 @@ CADDYFILE_EOF
 chmod 600 "$CADDYFILE.tmp"
 mv -f "$CADDYFILE.tmp" "$CADDYFILE"
 export XDG_DATA_HOME="$APP/data" XDG_CONFIG_HOME="$APP/caddy"
-"$CADDY" validate --config "$CADDYFILE" --adapter caddyfile >&2 || fail 'Caddyfile 驗證失敗。'
+"$CADDY" validate --config "$CADDYFILE" --adapter caddyfile 2>&1 | hide_keys >&2 || fail 'Caddyfile 驗證失敗。'
+
+# Basalt 讀這份副本。寫不出來就不停止現有的服務，也不啟動引擎。
+printf '%s\n' "$API_KEY" > "$ENGINE_KEY.tmp" && mv -f "$ENGINE_KEY.tmp" "$ENGINE_KEY" \
+  || fail "寫不出引擎要讀的 API Key 副本：$ENGINE_KEY。服務沒有停止。"
 
 printf 'BASALT_HOME=%s\nMODEL=%s\nNAME=%s\nCTX=%s\nPORT=%s\nPRIVATE=%s\n' \
   "$HOME_DIR" "$MODEL" "$NAME" "$CTX" "$PORT" "$PRIVATE" > "$SAVED.tmp"
 mv -f "$SAVED.tmp" "$SAVED"
 
 stop_server
+log_size="$(stat -c %s "$LOG" 2>/dev/null || echo 0)"
 say "啟動 basalt serve（loopback port $PRIVATE，模型 $NAME）…"
 # 背景子 shell 以 exec 換成 basalt，$! 才是 basalt 自己的 PID；輸出全部導向記錄檔，
 # 否則留著的子 shell 會握住 SSH 的輸出管線，讓 Operator 端永遠等不到結束。
 (
   cd "$HOME_DIR" || exit 1
   export PATH="$(dirname "$UV"):$PATH"
-  exec setsid nohup ./bin/basalt serve --config "$CONFIG" --api-key-file "$KEY"
+  exec setsid nohup ./bin/basalt serve --config "$CONFIG" --api-key-file "$ENGINE_KEY"
 ) >> "$LOG" 2>&1 < /dev/null 9>&- &
 echo $! > "$PIDFILE"
 
@@ -456,7 +503,7 @@ while (( waited <= LOAD_LIMIT )); do
   # 每次檢查前先等 1 秒。
   sleep 1
   waited=$((waited + 1))
-  running_pid "$PIDFILE" basalt || { tail -n 30 "$LOG" >&2 || true; fail 'basalt 啟動後隨即結束；上面是記錄檔的最後幾行。'; }
+  running_pid "$PIDFILE" basalt || { show_log "$LOG" "$log_size" 30; fail "basalt 啟動後隨即結束。請看 $LOG"; }
   health_status=0
   reply="$(health "$PRIVATE")" || health_status=$?
   if (( health_status == 0 )) && [[ "$reply" =~ \"loaded\"[[:space:]]*:[[:space:]]*true ]]; then loaded=1; break; fi
@@ -466,6 +513,7 @@ done
 (( loaded )) || fail "等了 $LOAD_LIMIT 秒模型仍未載入完成。請看 $LOG"
 
 say "啟動 Gateway（caddy，port $PORT）…"
+caddy_log_size="$(stat -c %s "$CADDY_LOG" 2>/dev/null || echo 0)"
 ( exec setsid nohup "$CADDY" run --config "$CADDYFILE" --adapter caddyfile ) >> "$CADDY_LOG" 2>&1 < /dev/null 9>&- &
 echo $! > "$CADDY_PIDFILE"
 for i in $(seq 1 40); do
@@ -473,9 +521,8 @@ for i in $(seq 1 40); do
   sleep 0.5
   code="$(loopback_curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/v1/models" 2>/dev/null || true)"
   [[ "$code" == 401 ]] && break
-  running_pid "$CADDY_PIDFILE" caddy || { tail -n 20 "$CADDY_LOG" >&2 || true; fail 'caddy 啟動後隨即結束；上面是記錄檔的最後幾行。'; }
+  running_pid "$CADDY_PIDFILE" caddy || { show_log "$CADDY_LOG" "$caddy_log_size" 20; fail "caddy 啟動後隨即結束。請看 $CADDY_LOG"; }
 done
 [[ "$code" == 401 ]] || fail "Gateway 沒有就緒（未帶 Key 的請求得到 $code，應為 401）。請看 $CADDY_LOG"
 verify "$PORT" "$NAME"
 say "Base URL（經 risu tunnel）：http://127.0.0.1:$PORT/v1　模型名稱：$NAME"
-cat "$KEY"

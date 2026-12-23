@@ -19,15 +19,15 @@ Codex 專案設定需在自己的環境信任這個 checkout 後才會套用。�
 
 ## 找到適合的 skill
 
-目前 checkout 初始化後保留 34 個 skills；母範本另外有 `init-template`，共 35 個。固定 tag 的內容可能不同，請以 `python3 scripts/verify-project.py` 檢查所採用版本的數量與結構。
+目前 checkout 初始化後保留 34 個 skills；母範本另外有 `init-template`，共 35 個。本專案另外安裝了 4 個 ponytail skills，共 38 個。固定 tag 的內容可能不同，請以 `python3 scripts/verify-project.py` 檢查所採用版本的數量與結構。
 
 | 工作 | Skills |
 | --- | --- |
 | 環境與工具設定 | `setup-matt-pocock-skills`、`wizard`、`tune-skills`（依使用者的模型重新調校自己 runtime 的 skills，手動觸發）、`setup-roles`（設定自己 runtime 的執行者與驗證者 model／effort，手動觸發） |
 | 需求與決策 | `grilling`、`grill-me`、`grill-with-docs`、`wayfinder`、`to-questionnaire` |
-| 規格與實作 | `to-spec`、`to-tickets`、`implement`、`tdd`、`prototype` |
+| 規格與實作 | `to-spec`、`to-tickets`、`implement`、`tdd`、`prototype`、`ponytail`（寫程式時一律使用） |
 | 架構與診斷 | `codebase-design`、`domain-modeling`、`diagnosing-bugs`、`improve-codebase-architecture`、`archify`、`egm-drift-report`（手動觸發） |
-| 審查與驗證 | `code-review`、`security-review`、`agent-browser`、`evidence-report` |
+| 審查與驗證 | `code-review`、`ponytail-review`、`ponytail-audit`、`ponytail-debt`、`security-review`、`agent-browser`、`evidence-report` |
 | Git 文案與協作 | `tw-emoji-commit`、`tw-emoji-pr-note`、`tw-emoji-release-note`、`resolving-merge-conflicts`、`handoff` |
 | 研究與知識傳遞 | `research`、`teach`、`writing-for-agents`、`wait-what`、`i-have-adhd` |
 

@@ -46,6 +46,7 @@ These fill gaps of the spec.
 - The v0.1.0 fixture gains a way to hold an operation of v0.1.0 in progress, for the last part of AC-33.
 - The message format says which text goes to stdout and which to stderr, for every command and both
   families.
+- A `stop` next to a deployment in progress does not remove the copy of the key that the engine is about to read.
 
 ## 給使用者（zh-TW）
 
@@ -65,3 +66,8 @@ round were applied without a third review.
 
 Decided by the master under the user's advance acceptance of 2026-12-22, from the reviews of T-0001: the
 last 2 items under "Settled in this ticket". No criterion and no dependency changed.
+
+### 2026-12-23 — additions after T-0002
+
+Decided by the master under the user's advance acceptance of 2026-12-22, from the reviews of T-0002: the last
+item under "Settled in this ticket". No criterion and no dependency changed.
