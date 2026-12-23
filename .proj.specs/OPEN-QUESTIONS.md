@@ -68,6 +68,20 @@ behind that call, and the condition that should bring it back. Terms follow
   fourth epic, after a single GB10 machine.
 - **Revisit when:** a single GB10 machine works end to end.
 
+## Guided first SSH setup
+
+- **Question:** Should RISU guide the first connection itself: create an SSH key, show the public key to
+  place on the Remote Host, and let the Operator confirm the host key fingerprint, so that no separate SSH
+  tools are needed? Should it also accept a password for that first login?
+- **Why deferred:** The user asked on 2026-12-23 to keep it for a later epic. It is outside the epic on
+  trustworthy deployment results, and an Operator can do each step today with the OpenSSH tools.
+- **Evidence:** v0.1.0 logs in with SSH keys only and refuses a Remote Host whose host key is not in
+  `known_hosts`, with a hint to connect once with `ssh`.
+- **Constraints:** Host key verification stays mandatory: the Operator compares the fingerprint, RISU never
+  accepts it silently. The Charter forbids storing SSH passwords.
+- **Revisit when:** the epic on trusted hosts and downloads starts, or an Operator who does not know SSH has
+  to use RISU.
+
 ## Local execution without SSH
 
 - **Question:** Should RISU deploy onto the computer it runs on, through a second Transport?
