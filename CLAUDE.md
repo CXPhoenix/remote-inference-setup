@@ -18,5 +18,8 @@ executor, which also runs the transcribed `/tdd` loop when this session delegate
 ticket's implementation. This session makes a trivial edit itself, with the quick
 checks that edit needs, only when delegating would cost more.
 
+Before writing or changing code, load the project skill `/ponytail` (AGENTS.md, hard rule 6), and copy its
+rules into every coding handoff to `harness-executor`.
+
 For pipeline stage 7, read `.claude/skills/security-review/SKILL.md` explicitly:
 Claude's built-in `/security-review` can have the same command name.

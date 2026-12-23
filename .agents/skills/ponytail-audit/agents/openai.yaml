@@ -1,0 +1,7 @@
+interface:
+  display_name: "Ponytail Audit"
+  short_description: "Quality and leanness audit of the repository"
+  default_prompt: "Use $ponytail-audit to audit this repository."
+
+policy:
+  allow_implicit_invocation: true

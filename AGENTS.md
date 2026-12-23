@@ -138,6 +138,12 @@ upstream examples; use the existing configuration without asking to set it up ag
    `/tw-emoji-pr-note`, release notes use `/tw-emoji-release-note`. Load the project copy even if a global skill has the same name. Generate and sanitize
    the message with that skill, then use a UTF-8 message file for Git. If one is
    unavailable, stop the affected action and report; do not write a fallback message.
+6. **Code is written with `/ponytail`** (level full), in every session and every role: load the project copy
+   before writing, fixing or refactoring code or tests, and aim for the smallest change that fully solves the
+   task. `harness-executor` cannot load skills, so the handoff carries the skill's rules. The gates of this
+   file come first: the test plan, `/tdd`, the coverage table, reviews and commit rules are never cut, and
+   its reply format does not replace a required report. A `shortcut:` comment names a limit, never how to
+   exploit a weakness. `/ponytail-review` may supplement `/code-review`, not replace it.
 
 ## Orchestration
 

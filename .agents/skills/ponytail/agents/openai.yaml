@@ -1,0 +1,7 @@
+interface:
+  display_name: "Ponytail"
+  short_description: "Smallest change that fully solves the task"
+  default_prompt: "Use $ponytail for this coding task: the smallest complete change."
+
+policy:
+  allow_implicit_invocation: true

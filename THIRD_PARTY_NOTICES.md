@@ -55,6 +55,12 @@ Copyright (c) 2026 Ayoub Ghriss. Source: https://github.com/ayghri/i-have-adhd .
 The complete [MIT license](.agents/skills/i-have-adhd/LICENSE) is included.
 The project retains its existing metadata and instruction differences.
 
+## Ponytail — MIT
+
+Source: https://github.com/DietrichGebert/ponytail . The skills ponytail, ponytail-review, ponytail-audit
+and ponytail-debt are included with the complete [MIT license](.agents/skills/ponytail/LICENSE) in each
+directory. The plugin, its hooks and the other skills are not included.
+
 ## Archify and security-review
 
 - [Archify MIT license](.agents/skills/archify/LICENSE): Copyright (c) 2026 tt-a1i
