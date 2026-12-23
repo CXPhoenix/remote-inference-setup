@@ -216,6 +216,35 @@
         "verified_on": "2026-11-01",
         "notice": "No NOTICE file in the complete pinned upstream tree; modified files carry source/change attribution."
       }
+    },
+    "ponytail": {
+      "source": "https://github.com/DietrichGebert/ponytail",
+      "source_revision": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+      "upstream_version": "5.4.0",
+      "installed_on": "2026-12-23",
+      "includes": [
+        "ponytail",
+        "ponytail-review",
+        "ponytail-audit",
+        "ponytail-debt"
+      ],
+      "upstream_sha256": {
+        "ponytail": "9badd22a32e19cb884e46dfa8d3aae82bb81dfa5484105b8b4f0262df823a509",
+        "ponytail-review": "d8cd6b9566e0c92907a6fd9a503860a4e332548f4a2c078aba63ab213d5a89da",
+        "ponytail-audit": "2b3223a02c386d1263e1b08343cb8eb3a53e444cdafb1d79e26c8ec2a8fcad28",
+        "ponytail-debt": "b5ec2762f6ba8c4af9ea7173aa6c9f91b88655a25e43f9de0264f6ce8722b25f"
+      },
+      "adaptations": [
+        "Installed with `npx skills add DietrichGebert/ponytail --copy` for this project only (skills-lock.json). Claude tree: byte-identical SKILL.md files.",
+        "Added after the installer: LICENSE in both trees; Codex tree: argument-hint removed, agents/openai.yaml added.",
+        "Not installed: the plugin with its hooks, ponytail-gain and ponytail-help (they describe the plugin), ponytail-task-to-pr (pushes and opens pull requests, which this project leaves to the user and its own pipeline)."
+      ],
+      "licensing": {
+        "license": "MIT",
+        "license_location": ".agents/skills/<skill>/LICENSE",
+        "license_sha256": "fb1bc6909ac3ef82d5c22106e32ef682b0cff66788fa915fb9b53b15c9d2f3ab",
+        "verified_on": "2026-12-23"
+      }
     }
   },
   "local_adaptations": {

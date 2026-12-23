@@ -1,0 +1,7 @@
+interface:
+  display_name: "Ponytail Debt"
+  short_description: "Ledger of deliberate shortcuts in the code"
+  default_prompt: "Use $ponytail-debt to list every shortcut comment."
+
+policy:
+  allow_implicit_invocation: true

@@ -1,1 +1,1 @@
-"""RISU - Remote Inference Setup."""
+"""RISU - Remote Inference Serving Utility."""
