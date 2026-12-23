@@ -22,10 +22,10 @@ the download step and the RISU processes that hand it over. RISU's loopback requ
 
 Brackets name the part of a criterion that this ticket delivers; other tickets deliver the rest.
 
-- [ ] AC-46
-- [ ] AC-48
-- [ ] AC-49
-- [ ] A healthy v0.1.0 Deployment of each Inference Engine keeps working.
+- [x] AC-46
+- [x] AC-48
+- [x] AC-49
+- [x] A healthy v0.1.0 Deployment of each Inference Engine keeps working.
 
 Matrix rows (counted from the top of each section, header excluded): section 8: 9, 11; section 9: 1, 2, 3,
 4.
@@ -286,3 +286,24 @@ Two votes agree, Codex agrees after changes. Decided by the master under the use
   which shows that it works.
 - `test_preflight_leaves_no_file_on_the_remote_host` logs in once before it compares, so it no longer depends on the
   order of the tests.
+
+### 2026-12-23 — final gate
+
+Released by the master. On 12ace1455fb5796f27c2691a09b52b9a5d48d19c, clean tree before and after, containing main at
+ab2a53a, in sequence: `uv run pytest --cov=risu --cov-report=term-missing`, exit 0, 217 passed in 1059.92 s
+(0:17:39), no warnings, nothing skipped.
+
+| File | Statements | Missed | Coverage | Missed lines |
+|---|---|---|---|---|
+| `cli.py` | 176 | 11 | 94 % | 49-50, 159, 174, 209, 227-228, 303, 318-319, 324 |
+| `deploy.py` | 110 | 12 | 89 % | 42, 70, 72, 78, 87, 103, 105, 107, 146, 228-231 |
+| `preflight.py` | 39 | 0 | 100 % | |
+| `terminal.py` | 53 | 0 | 100 % | |
+| `transport.py` | 83 | 2 | 98 % | 116, 181 |
+| Total | 461 | 25 | 95 % | |
+
+The coverage report table of the merge entry holds for this commit: which test covers which criterion and what is not
+covered have not changed; row 1 now includes the refused `--name`. The criteria are ticked for the parts that this
+ticket delivers, verified with stand-ins for the engines and not on a real host.
+
+READY TO MERGE at 12ace1455fb5796f27c2691a09b52b9a5d48d19c
