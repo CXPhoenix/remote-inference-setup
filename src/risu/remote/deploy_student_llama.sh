@@ -4,7 +4,7 @@
 # MODEL_SOURCE=huggingface (default) or local with an absolute LOCAL_MODEL_PATH on this Linux host.
 # Older MODEL_SOURCE=vault deployments continue using VAULT_MODEL_PATH under /vault.
 # Export HF_TOKEN separately for Hugging Face if needed. Do not paste real tokens into this script.
-# No request rate limits. Successful deployment's final stdout line is the API Key.
+# No request rate limits.
 set +x
 set -Eeuo pipefail
 umask 077
@@ -474,6 +474,7 @@ import struct
 import subprocess
 import sys
 import time
+import unicodedata
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
@@ -489,6 +490,16 @@ VAULT = Path('/vault')
 KEY = APP / ('secrets/api-keys.txt' if CLASSROOM else 'secrets/api-key.txt')
 ROSTER = APP / 'secrets/student-keys.csv'
 KEYMAP = APP / 'secrets/nginx-key-map.conf'
+ENGINE_KEY = APP / 'secrets/engine-api-key.txt'  # llama-server 讀的副本：去掉頭尾空白的 Key
+# 可用的 Key 檔：一段英文字母、數字、- 或 _，前後只能有空白、tab、CR 或 LF。
+USABLE_KEY = re.compile(rb'[ \t\r\n]*([A-Za-z0-9_-]+)[ \t\r\n]*')
+CONTROLS = re.compile('[\x00-\x06\x08\x0b\x0c\x0e-\x1a\x1c-\x1f\x7f]')
+SEQUENCES = re.compile(
+    '(?:\x1b\\[|\x9b)[0-?]*[ -/]*[@-~]?'
+    '|(?:\x1b\\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\\\|\x9c)?'
+    '|(?:\x1b[PX^_]|[\x90\x98\x9e\x9f])[^\x1b\x9c]*(?:\x1b\\\\|\x9c)?'
+    '|\x1b[ -/]*[0-~]?|[\x07\x80-\x9f]')
+HIDE = re.compile(r'sk-[A-Za-z0-9_-]{32,}')  # 啟動時由 hide_pattern() 加上現有的 Key
 CONFIG = APP / 'config.json'
 HTTP = build_opener(ProxyHandler({}))  # localhost checks must not use a proxy
 BACKEND, GATEWAY = 18080, 18081
@@ -498,8 +509,27 @@ BACKEND, GATEWAY = 18080, 18081
 GATEWAY_STOP_TIMEOUT = limits.limit('RISU_GATEWAY_GRACE_SECONDS')
 
 
+def hide_pattern():
+    """輸出裡要遮蔽的值：現有的 API Key、內部金鑰、環境裡的秘密，以及 RISU 產生的格式。"""
+    parts = [re.escape(value) for value in map(os.getenv, ('HF_TOKEN', 'CLASS_LLM_API_KEY', 'OPENAI_API_KEY')) if value]
+    for path in (KEY, APP / 'secrets/vllm-backend.key'):
+        with contextlib.suppress(OSError):
+            lines = re.split('[\r\n]+', path.read_text('utf-8', errors='replace')) if path.is_file() else []
+            for line in filter(None, (line.strip(' \t') for line in lines[:100])):
+                # 較短的只遮蔽獨立的詞，否則一個字母的 Key 會毀掉所有訊息。
+                word = re.escape(line)
+                parts.append(word if len(line) >= 16 else f'(?<![A-Za-z0-9_-]){word}(?![A-Za-z0-9_-])')
+    return re.compile('|'.join(sorted(parts, key=len, reverse=True) + [r'sk-[A-Za-z0-9_-]{32,}']))
+
+
+def shown(message):
+    """含有外部值的訊息：併成一行，移除控制字元、跳脫序列與 Cf 類字元，再遮蔽 Key。"""
+    text = SEQUENCES.sub('', CONTROLS.sub('', re.sub(r'[\t\r\n]', ' ', str(message))))
+    return HIDE.sub('[REDACTED]', ''.join(char for char in text if unicodedata.category(char) != 'Cf'))
+
+
 def say(message):
-    print(message, flush=True)
+    print(shown(message), flush=True)
 
 
 def write_json(path, data):
@@ -700,6 +730,7 @@ def server_binary(old):
 
 def write_private(path, text):
     temp = path.with_suffix(path.suffix + '.tmp')
+    temp.unlink(missing_ok=True)  # 上次留下的檔案或 link 先移除，不沿著它寫出去
     with temp.open('w', encoding='utf-8', newline='\n') as handle:
         handle.write(text)
     os.chmod(temp, 0o600)
@@ -713,7 +744,7 @@ def validate_rows(rows):
     for ident, key in rows:
         if not re.fullmatch(r'teacher|student-[0-9]{2,3}', ident):
             raise ValueError('student-keys.csv 學生代號格式錯誤；保留原檔。')
-        if not re.fullmatch(r'sk-[A-Za-z0-9_-]{32,}', key):
+        if not re.fullmatch(r'sk-[A-Za-z0-9_-]{32,}' if CLASSROOM else r'[A-Za-z0-9_-]+', key):
             raise ValueError('student-keys.csv 金鑰格式錯誤；保留原檔。')
         if ident in ids or key in keys:
             raise ValueError('金鑰或學生代號重複；保留原檔。')
@@ -925,6 +956,7 @@ def vllm_backend_key():
 def stop_backends():
     stop('llama')
     stop('vllm')
+    ENGINE_KEY.unlink(missing_ok=True)
 
 
 VLLM_MEMORY_SETTINGS = (
@@ -962,10 +994,12 @@ def start_backend(conf):
     cmd = [conf['binary'], '--model', conf['path'], '--n-gpu-layers', str(conf.get('gpu_layers', 999)),
            '--ctx-size', str(conf['context']), '--parallel', str(conf['parallel']),
            '--host', '127.0.0.1', '--port', str(BACKEND), '--alias', conf['name'],
-           '--api-key-file', str(KEY), *conf.get('extra', [])]
+           '--api-key-file', str(KEY if CLASSROOM else ENGINE_KEY), *conf.get('extra', [])]
     spec = conf.get('llama_options', {}).get('mode', 'off')
     log_path = APP / 'logs/llama.log'
     log_start = log_path.stat().st_size if spec != 'off' and log_path.exists() else 0
+    if not CLASSROOM:  # 教師版的 Key 檔一行一把，引擎直接讀它
+        write_private(ENGINE_KEY, usable_key() + '\n')
     spawn('llama', cmd)
     wait_for('llama', BACKEND, '/health', 200)
     # b12864 can serve ordinary completions after rejecting a drafter.
@@ -981,7 +1015,10 @@ def start_backend(conf):
 def verify(conf, rows, revoked=None):
     payload = {'model': conf['name'], 'messages': [{'role': 'user', 'content': 'Reply only: OK'}],
                'max_tokens': conf.get('test_tokens', 512), 'stream': False}
-    bad_keys = [None, 'invalid-class-test-key', rows[0][1].swapcase()] + ([revoked] if revoked else [])
+    key = rows[0][1]
+    # 每一把都和有效的 Key 不同：沒有字母的 Key，swapcase() 不會改變它。
+    altered = key.swapcase() if key.swapcase() != key else key[:-1]
+    bad_keys = [None, 'invalid-' + key, altered] + ([revoked] if revoked else [])
     if conf.get('engine') == 'vllm':
         status, raw = request(BACKEND, '/v1/models', vllm_backend_key())
         if status != 200 or conf['name'] not in [m.get('id') for m in json.loads(raw).get('data', [])]:
@@ -1716,13 +1753,25 @@ def store_keys(rows):
     write_private(KEY, ''.join(key + '\n' for _, key in rows))
 
 
+def usable_key():
+    """單一 API Key 檔裡去掉前後空白的 Key。不能用或讀不到就丟出例外，檔案留在原處。"""
+    try:
+        # 不是一般檔案（資料夾、FIFO、指向不存在的 link）時不開啟它。
+        found = USABLE_KEY.fullmatch(KEY.read_bytes()) if KEY.is_file() else None
+    except OSError:
+        raise RuntimeError(f'讀不到 API Key 檔：{KEY}。檔案與服務都沒有變動。') from None
+    if not found:
+        raise ValueError(f'API Key 檔的內容不能用：{KEY}。它必須是一行英文字母、數字、- 或 _。檔案與服務都沒有變動。')
+    return found[1].decode('ascii')
+
+
 def read_keys(create=False):
     if not CLASSROOM:
         if not KEY.exists():
             if not create:
                 raise ValueError('找不到 API Key；請先完成部署。')
             store_keys([('teacher', 'sk-' + secrets.token_urlsafe(32))])
-        rows = [('teacher', KEY.read_text().strip())]
+        rows = [('teacher', usable_key())]
         validate_rows(rows)
         KEY.chmod(0o600)
         return rows
@@ -1762,7 +1811,8 @@ def clean_env():
 
 
 def announce(conf, rows):
-    say(f"\n部署完成；Model：{conf['name']}；引擎：{conf.get('engine', 'llama.cpp')}；Gateway：{conf['gateway_kind']}")
+    say('')
+    say(f"部署完成；Model：{conf['name']}；引擎：{conf.get('engine', 'llama.cpp')}；Gateway：{conf['gateway_kind']}")
     say(f"本機 Base URL：http://127.0.0.1:{conf['public_port']}/v1")
     if conf.get('engine') == 'vllm':
         say(f'vLLM 後端日誌：{APP}/logs/vllm.log')
@@ -1778,9 +1828,9 @@ def announce(conf, rows):
         say(f'班級金鑰表：{ROSTER}（請勿整份分享給學生）')
         say(f'單人 Key：bash {APP}/service.sh key student-01')
         say('teacher 是分配標籤，沒有額外 API 管理權限。最後一行是老師的 API Key：')
+        print(selected_key(rows, 'teacher'), flush=True)
     else:
-        say(f'API Key 檔案：{KEY}。最後一行就是可用金鑰：')
-    print(selected_key(rows, 'teacher'), flush=True)
+        say(f'API Key 檔案：{KEY}（內容不顯示）')
 
 
 def change_keys(action, value, old, rows):
@@ -1866,6 +1916,11 @@ def main(action, value=None):
     if action == 'check':
         # Used before shell dependency installs; includes newly requested ports.
         check_ownership(runtime_config(saved, use_overrides=True), old)
+        return
+    if action == 'check-key':
+        # 在安裝依賴與下載之前檢查：不能用的 Key 檔讓動作在這裡結束。首次部署沒有 Key 檔時留到之後建立。
+        if old or KEY.exists():
+            read_keys()
         return
     if action == 'stop':
         stop_gateways()
@@ -2014,7 +2069,7 @@ if __name__ == '__main__':
     if sys.argv[1:2] == ['supervise-vllm']:
         sys.exit(supervise_vllm(sys.argv[2:]))
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=['deploy', 'switch', 'restart', 'status', 'stop', 'check', 'dependencies', 'model-source', 'verify', 'key', 'rotate-key', 'add-students'])
+    parser.add_argument('action', choices=['deploy', 'switch', 'restart', 'status', 'stop', 'check', 'check-key', 'dependencies', 'model-source', 'verify', 'key', 'rotate-key', 'add-students'])
     parser.add_argument('value', nargs='?')
     args = parser.parse_args()
     if args.action in ('key', 'rotate-key', 'add-students') and not args.value:
@@ -2028,21 +2083,13 @@ if __name__ == '__main__':
         except BlockingIOError:
             raise SystemExit('已有部署／切換／金鑰管理程序執行中。')
         try:
+            HIDE = hide_pattern()
             main(args.action, args.value)
         except KeyboardInterrupt:
             print('\n已中止。', file=sys.stderr)
             sys.exit(130)
         except Exception as exc:
-            detail = str(exc)
-            sensitive = [os.getenv('HF_TOKEN', ''), os.getenv('CLASS_LLM_API_KEY', ''), os.getenv('OPENAI_API_KEY', '')]
-            if KEY.exists():
-                sensitive.extend(KEY.read_text().splitlines())
-            for secret in sensitive:
-                if secret:
-                    detail = detail.replace(secret, '[REDACTED]')
-            # Redact generated keys even after a failed rotation restores old files.
-            detail = re.sub(r'sk-[A-Za-z0-9_-]{32,}', '[REDACTED]', detail)
-            print('[ERROR] ' + detail, file=sys.stderr)
+            print('[ERROR] ' + shown(exc), file=sys.stderr)
             sys.exit(1)
 CANTUS_MANAGER_PY
 chmod 700 "$APP/manager.py.tmp"
@@ -2050,6 +2097,9 @@ mv -f "$APP/manager.py.tmp" "$APP/manager.py"
 # Refuse unknown listeners before dependency installation or service changes.
 if [[ "$ACTION" != key && "$ACTION" != status ]]; then
   python3 "$APP/manager.py" check
+fi
+if [[ "$ACTION" == deploy || "$ACTION" == switch || "$ACTION" == restart ]]; then
+  python3 "$APP/manager.py" check-key
 fi
 cat > "$APP/service.sh.tmp" <<'CANTUS_SERVICE_SH'
 #!/usr/bin/env bash
@@ -2089,7 +2139,7 @@ exec "$manager_python" "$APP/manager.py" "$@"
 CANTUS_SERVICE_SH
 chmod 700 "$APP/service.sh.tmp"
 mv -f "$APP/service.sh.tmp" "$APP/service.sh"
-# Nothing follows the manager: successful final stdout line is exactly the key.
+# Nothing follows the manager: its exit status is the script's.
 if [[ -n "$VALUE" ]]; then
   exec "$APP/service.sh" "$ACTION" "$VALUE"
 else

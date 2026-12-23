@@ -11,7 +11,7 @@ import urllib.error
 import urllib.request
 
 from probes import (
-    ENGINE_PORT, clock, events, in_host, listening_ports, loaded_model, pids_named, set_behaviour,
+    ENGINE_PORT, clock, events, in_host, listening_ports, loaded_model, pids_named, set_behaviour, shows_no_key,
 )
 from risu_cli import risu, start_risu, ssh_options
 
@@ -74,6 +74,7 @@ def test_a_local_model_is_verified_and_reached_through_a_tunnel_until_ctrl_c(new
     finally:
         tunnel.kill()
     assert code == 0, out + err
+    assert shows_no_key(out + err, key), out + err
     assert not listening(local)
 
 

@@ -39,6 +39,14 @@ def ssh_options(host, client_key) -> list[str]:
     ]
 
 
+def command_words(host, client_key, name: str, *chosen: str) -> list[str]:
+    """risu 訊息裡應該給出的指令（不含程式名稱）拆成的字詞：同一組連線參數，加上 chosen。"""
+    return [
+        name, "root@127.0.0.1", "-p", str(host.port), "-i", str(client_key),
+        "--known-hosts", str(host.known_hosts), *chosen,
+    ]
+
+
 def _environment(extra: dict[str, str] | None) -> dict[str, str]:
     # 開發者自己的 Hugging Face token 不帶進測試；測試需要時自己給假的。
     hidden = ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN")

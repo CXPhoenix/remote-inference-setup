@@ -60,11 +60,19 @@ finally:
 | `vllm` | 只有 `/v1` 開頭的路徑要 Key；`/v1/models` 的 `root` 是模型路徑 | vLLM 0.24.0 `vllm/entrypoints/openai/models/serving.py`、`vllm/entrypoints/serve/utils/server_utils.py` |
 | `basalt` | `/health`（含 `loaded`）公開；`/props` 與 `/v1/models` 要 Key | Basalt v0.10.0 `serve/handler.py`、`serve/handler_pages.py` |
 
+讀 Key 的方式也照固定版本：
+
+| 替身 | 從哪裡讀、怎麼讀 | 依據 |
+|---|---|---|
+| `llama-server` | `--api-key-file`，只以 LF 分行；每個非空、不以 `#` 開頭的行是一把 Key，不修剪空白（CR 也算 Key 的一部分） | llama.cpp b12864 `common/arg.cpp` |
+| `vllm` | 環境變數 `VLLM_API_KEY` | vLLM 0.24.0 |
+| `basalt` | `--api-key-file`，以 `utf-8-sig` 讀，只取第一行並去掉前後空白；空白時以錯誤結束 | Basalt v0.10.0 `serve/security.py` |
+
 例：`probes.loaded_model(machine.container, "basalt", key)` 回傳服務回報的模型名稱與路徑。
 
 ## 行為檔與事件紀錄
 
-行為檔在容器的 `/opt/risu-test/behaviour/`，指令執行前設定：
+行為檔在容器的 `/opt/risu-test/behaviour/`，指令執行前設定。`set_behaviour()` 由 stdin 傳值，值可以含 Key；替身讀到的值會去掉前後空白：
 
 | 名稱 | 效果 |
 |---|---|
@@ -72,6 +80,8 @@ finally:
 | `linger` | 內容是秒數；收到 SIGTERM 後主執行緒先結束，另一個執行緒繼續監聽這麼久，程序才結束。引擎啟動前設定 |
 | `reply-delay` | 內容是秒數；帶有效 Key 的對話請求記下 `chat` 後才延遲回覆 |
 | `stream-delay` | 內容是秒數；只延遲串流的對話請求 |
+| `reply-text` | 帶有效 Key 的對話請求以 200 回覆這段文字（在 `reply-delay` 之後） |
+| `log-text` | 只有 `basalt`：記下 `started` 後把這段文字寫到 stderr（也就是記錄檔），以 1 結束。引擎啟動前設定 |
 
 事件紀錄在 `/opt/risu-test/log/<替身>.jsonl`，事件有 `started`、`listening`、`ending`（`linger` 生效時收到 SIGTERM）、`chat`（`stream` 表示是否串流）、`health`（`authorization` 表示請求有沒有帶 `Authorization`），不記 Key。時間是容器的 monotonic clock，量間隔時用 `probes.clock()` 取同一個時鐘，不要用系統時間。
 
@@ -95,6 +105,13 @@ clear_behaviour(container, "reply-delay")
 if behaviour("health-error") is not None and self.path == "/health":
     return self.reply(503, {})
 ```
+
+## Key 與訊息的輔助函式
+
+- `probes.shows_no_key(output, *keys)`：`output` 裡沒有任何一把 Key 的連續 12 個字元（開頭的 `sk-risu-` 或 `sk-` 不算）；較短的 Key 看整把。
+- `probes.gateway_status()` 與 `probes.engine_status()`：帶或不帶 Key 向 Gateway 或引擎的 port 送 GET，回傳 HTTP status；Key 由 stdin 傳給容器裡的 `curl`。
+- `risu_cli.command_words()`：`risu` 訊息裡應該給出的指令。
+- 含 Key 的文字與檔案一律由 stdin 傳進容器，不放在指令參數。
 
 ## 模型下載站替身
 

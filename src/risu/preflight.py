@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from importlib import resources
 
+from risu.terminal import clean_value
+
 _HEADER = "RISU-PREFLIGHT 1"
 
 
@@ -27,7 +29,8 @@ class PreflightReport:
 
 
 def parse_report(stdout: str) -> PreflightReport:
-    lines = stdout.splitlines()
+    # 只在換行處分行：splitlines() 連值裡面的其他字元也會拿來分行。
+    lines = [line.removesuffix("\r") for line in stdout.split("\n")]
     if _HEADER not in lines:
         raise ProtocolError("輸出中找不到 header")
     checks = []
@@ -36,10 +39,10 @@ def parse_report(stdout: str) -> PreflightReport:
             continue
         fields = line.split("\t")
         if len(fields) != 4:
-            raise ProtocolError(f"檢查結果的欄位數錯誤：{line!r}")
+            raise ProtocolError(f"檢查結果的欄位數錯誤：{clean_value(line)}")
         _, check_id, status, detail = fields
         if status not in ("pass", "fail"):
-            raise ProtocolError(f"未知的檢查狀態：{status!r}")
+            raise ProtocolError(f"未知的檢查狀態：{clean_value(status)}")
         checks.append(Check(id=check_id, passed=status == "pass", detail=detail))
     if not checks:
         raise ProtocolError("輸出中沒有任何檢查結果")

@@ -2,7 +2,7 @@
 id: T-0002
 title: "Only `risu key` shows an API Key"
 epic: 0001-trustworthy-deployments
-status: processing
+status: review
 blocked_by: [T-0001]
 ---
 
@@ -138,3 +138,39 @@ Known gaps:
   one.
 - Nginx and the class roster cannot be reached through the CLI.
 - How the real engines read the file is taken from their pinned sources; no real engine was run.
+
+### 2026-12-23 — implementation done, coverage report
+
+`uv run pytest -n 2 --cov=risu --cov-report=term-missing` on the tree of the commit that adds this section: exit
+status 0, 226 passed in 10 min 4 s. This is not the final gate, which runs without `-n`.
+
+| Seam | Tests | Measured coverage | Acceptance criterion | Uncovered, and why |
+|---|---|---|---|---|
+| Function that cleans remote text (row 1) | `test_terminal.py`, 116 | `terminal.py` 100% | AC-50 | — |
+| CLI against a container and against an SSH server in the test process (rows 2, 3) | `test_remote_text.py`, 10; `test_parse.py` | `preflight.py` 100%, `transport.py` 98%, `cli.py` 92% | AC-50 | `cli.py` 158 and 209 (a script asks the terminal), 173 (a check is missing from the report), 303 (local SSH settings unusable, text of the Operator's own computer), 318-319 (Ctrl+C outside `tunnel`), 49-50 and 324 (not installed, run as a module); `transport.py` 113 and 178 (local settings; connection lost without an exit status) |
+| `risu key` (row 4) | `test_key.py`, first part | `deploy.py` 82%; `read_key` completely | AC-43, AC-45 (`risu key`), D5 | — |
+| First `deploy` (row 5) | `test_deployment.py`, 3; `tunnel` in `test_basalt.py` | Python as above; the remote scripts are not measured | AC-42 | `prepare` (`cli.py` 223-228, `deploy.py` 226-238): no test runs it; T-0006 brings its tests |
+| v0.1.0 Deployment (row 6) | `test_v010.py`, 3 of 7 | as above | AC-42, "a healthy v0.1.0 Deployment keeps working" | — |
+| Logs and replies (row 7) | `test_key.py`, 3 | remote script, not measured | AC-42, AC-50 | Output of `caddy validate`; hiding a key in the Caddy excerpt, because the real Caddy wrote none to its log |
+| Same trimmed value, unusable file (row 8) | `test_key.py`, 8 | remote scripts, not measured | D5, AC-42, AC-43 | A missing or empty key file with llama.cpp and vLLM, whose behaviour this ticket does not change |
+| Options of `deploy` and `switch` (not part of this ticket) | — | `deploy.py` 42, 70, 72, 78, 85, 92, 94, 99, 101, 103, 149 | — | As in T-0001; later tickets that use the options cover them |
+
+One test was added after the approval, decided by the master on 2026-12-23: with environment variables on the Remote
+Host that have the names of the script's own variables, no service process and no program the Basalt script starts has
+the key in its environment. The same holds when the host turns on Bash's automatic export; that was checked once on
+Bash 4.4, 5.0 and 5.2.
+
+One-off checks: the Caddyfile written for a generated key is byte-identical to the one the version before wrote (1355
+bytes, same SHA-256). The Bash functions that read the key file and hide keys behave the same on Bash 4.4.20, 5.0.17
+and 5.2.21. Tests that passed from the start were shown to fail when the line they guard was taken out: two output
+streams cleaned apart, the copy removed by `stop`, a leftover link at the copy's temporary path, the trimmed value in
+llama.cpp and vLLM, the interrupted transfer of a large file.
+
+Notes for later tickets:
+
+- The three implementations of "usable" agree up to 64 KiB. A longer key is unusable for `risu key`, while the two
+  scripts have no limit of their own.
+- Of an unusable file, the first 100 lines are hidden in messages.
+- A key shorter than 16 characters that equals a word of a message hides that word too.
+- In the class-roster variant of the third-party script, which the CLI cannot reach, the engine still reads the key file
+  itself.
